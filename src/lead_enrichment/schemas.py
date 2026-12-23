@@ -174,6 +174,82 @@ class LLMExtraction(BaseModel):
         return _validate_two_sentences(value)
 
 
+class TokenUsage(BaseModel):
+    """Gemini token usage tracked directly from SDK response metadata."""
+
+    prompt_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+    llm_calls: int = Field(default=0, ge=0)
+    validation_retries: int = Field(default=0, ge=0)
+
+
+class DomainMetrics(BaseModel):
+    """Structured per-domain execution metrics across crawling, extraction, and fallbacks."""
+
+    # Crawling
+    pages_discovered: int = Field(default=0, ge=0)
+    pages_attempted: int = Field(default=0, ge=0)
+    pages_succeeded: int = Field(default=0, ge=0)
+    pages_failed: int = Field(default=0, ge=0)
+    httpx_fallback_count: int = Field(default=0, ge=0)
+    crawl_retry_count: int = Field(default=0, ge=0)
+    crawl_timeout_count: int = Field(default=0, ge=0)
+    useful_pages_selected: int = Field(default=0, ge=0)
+    pages_discarded: int = Field(default=0, ge=0)
+    duplicate_pages_removed: int = Field(default=0, ge=0)
+
+    # Extraction
+    emails_discovered: int = Field(default=0, ge=0)
+    leadership_extracted: int = Field(default=0, ge=0)
+    icp_extracted: int = Field(default=0, ge=0)
+    evidence_accepted: int = Field(default=0, ge=0)
+    evidence_rejected: int = Field(default=0, ge=0)
+    token_usage: TokenUsage = Field(default_factory=TokenUsage)
+
+    # Agentic features
+    orchestrator: str = "deterministic"
+    langgraph_enabled: bool = False
+    langgraph_status: str = "disabled"
+    tavily_searches_performed: int = Field(default=0, ge=0)
+    tavily_results_retrieved: int = Field(default=0, ge=0)
+    tavily_results_accepted: int = Field(default=0, ge=0)
+    tavily_credits_used: int | None = Field(default=None, ge=0)
+
+    # Performance (seconds)
+    crawl_duration_seconds: float = Field(default=0.0, ge=0.0)
+    gemini_duration_seconds: float = Field(default=0.0, ge=0.0)
+    tavily_duration_seconds: float = Field(default=0.0, ge=0.0)
+    total_duration_seconds: float = Field(default=0.0, ge=0.0)
+
+
+class RunMetrics(BaseModel):
+    """Aggregate run-level metrics and observability status."""
+
+    pages_discovered: int = Field(default=0, ge=0)
+    pages_attempted: int = Field(default=0, ge=0)
+    pages_succeeded: int = Field(default=0, ge=0)
+    pages_failed: int = Field(default=0, ge=0)
+    httpx_fallback_count: int = Field(default=0, ge=0)
+    useful_pages_selected: int = Field(default=0, ge=0)
+    pages_discarded: int = Field(default=0, ge=0)
+    duplicate_pages_removed: int = Field(default=0, ge=0)
+    emails_discovered: int = Field(default=0, ge=0)
+    leadership_extracted: int = Field(default=0, ge=0)
+    icp_extracted: int = Field(default=0, ge=0)
+    evidence_accepted: int = Field(default=0, ge=0)
+    evidence_rejected: int = Field(default=0, ge=0)
+    token_usage: TokenUsage = Field(default_factory=TokenUsage)
+    langgraph_enabled: bool = False
+    langgraph_status: str = "disabled"
+    langsmith_enabled: bool = False
+    langsmith_errors: list[str] = Field(default_factory=list)
+    tavily_searches_performed: int = Field(default=0, ge=0)
+    tavily_results_retrieved: int = Field(default=0, ge=0)
+    tavily_results_accepted: int = Field(default=0, ge=0)
+    total_duration_seconds: float = Field(default=0.0, ge=0.0)
+
+
 class CompanyEnrichmentResult(BaseModel):
     """Final enrichment record for a single accepted company domain."""
 
@@ -183,6 +259,7 @@ class CompanyEnrichmentResult(BaseModel):
     extracted_data: LLMExtraction | None = None
     data_confidence_score: float | None = Field(default=None, ge=0.0, le=1.0)
     crawl_summary: CrawlResult | None = None
+    metrics: DomainMetrics | None = None
     warnings: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
 
@@ -214,3 +291,4 @@ class EnrichmentRun(BaseModel):
     execution_summary: ExecutionSummary
     companies: list[CompanyEnrichmentResult] = Field(default_factory=list)
     rejected_domains: list[RejectedDomain] = Field(default_factory=list)
+    metrics: RunMetrics | None = None

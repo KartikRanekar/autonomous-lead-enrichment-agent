@@ -44,10 +44,16 @@ Autonomous Lead Enrichment Agent is a Python pipeline designed to validate compa
 - Hardened deterministic confidence scorer (`confidence.py`) accounting for excerpt support and crawl completeness.
 - Per-domain failure isolation across both crawling and enrichment so one failing domain never aborts the rest of the run.
 
+### Implemented in Phase 5 (Integration, LangGraph, LangSmith & Tavily)
+- Unified enrichment workflow (`pipeline.py`) connecting domain validation → crawling → content processing → deterministic email extraction → Gemini structured extraction → evidence validation → conditional Tavily fallback → merge → confidence scoring → JSON serialization.
+- Optional **LangGraph** `StateGraph` orchestration (`ENABLE_LANGGRAPH`) calling existing project modules with zero logic duplication and a conditional edge to Tavily only when meaningful information is missing (e.g. missing leadership, missing LinkedIn URLs, missing contact email, or missing overview).
+- Mandatory **deterministic fallback**: if LangGraph compilation or execution fails, already completed domain results are preserved and remaining domains finish via the deterministic runner.
+- Optional **LangSmith** tracing (`ENABLE_LANGSMITH` / `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT`) with explicit spans around `google-genai` calls and Tavily fallback; gracefully disables tracing on auth/permission/network errors.
+- Conditional **Tavily** fallback (`tavily_fallback.py`, `ENABLE_TAVILY_FALLBACK` / `ENABLE_TAVILY`) using `tavily-python` with targeted domain-scoped queries, bounded searches/results, snippet-only rejection, external provenance (`source_type="external_search"`), and `retrieved_at` timestamps.
+- Backward-compatible per-domain `DomainMetrics` and aggregate `RunMetrics` (`schemas.py`) including exact Gemini `TokenUsage` from SDK metadata (never invented when unavailable).
+
 ### Planned for Future Phases (Not Yet Implemented)
-- External search enrichment (Tavily API, gated by `ENABLE_TAVILY`).
-- Multi-step workflow orchestration (LangGraph, gated by `ENABLE_LANGGRAPH`).
-- Observability/tracing (LangSmith).
+- Frontend/dashboard, database/CRM persistence, or multi-agent architectures (intentionally out of scope).
 
 ## Architecture & Module Responsibilities
 
@@ -88,8 +94,17 @@ Copy `.env.example` to `.env` if you want to customize runtime settings (no API 
 | `GEMINI_API_KEY` | unset | Future Gemini API key (unused in Phases 1–2) |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Future Gemini model name |
 | `TAVILY_API_KEY` | unset | Future Tavily API key (unused in Phases 1–2) |
-| `ENABLE_TAVILY` | `false` | Feature flag for future Tavily search |
-| `ENABLE_LANGGRAPH` | `false` | Feature flag for future LangGraph orchestration |
+| `ENABLE_TAVILY` | `false` | Legacy alias for `ENABLE_TAVILY_FALLBACK` |
+| `ENABLE_TAVILY_FALLBACK` | unset (uses `ENABLE_TAVILY`) | Enable conditional Tavily search fallback |
+| `TAVILY_MAX_SEARCHES` | `3` | Max Tavily search queries per domain |
+| `TAVILY_MAX_RESULTS` | `4` | Max Tavily results per query |
+| `TAVILY_TIMEOUT_S` | `20` | Timeout in seconds for Tavily requests |
+| `ENABLE_LANGGRAPH` | `false` | Enable LangGraph `StateGraph` orchestration (falls back deterministically on error) |
+| `ENABLE_LANGSMITH` | unset (uses `LANGSMITH_TRACING`) | Enable LangSmith tracing |
+| `LANGSMITH_TRACING` | `false` | Standard LangSmith tracing flag |
+| `LANGSMITH_API_KEY` | unset | LangSmith API key (optional) |
+| `LANGSMITH_PROJECT` | `autonomous-lead-enrichment-agent` | LangSmith project name |
+| `LANGSMITH_ENDPOINT` | `https://api.smith.langchain.com` | LangSmith API endpoint |
 | `MAX_PAGES` | `10` | Maximum pages crawled per domain |
 | `MAX_CRAWL_DEPTH` | `2` | Maximum discovery link depth from homepage |
 | `MAX_RETRIES` | `2` | Bounded retries for transient failures (timeouts, 429, 5xx) |
@@ -123,6 +138,11 @@ uv run python -m lead_enrichment.cli --domains postman.com --enrich --enrich-out
 ### Phase 4 (Full Three-Domain Resilient Enrichment Workflow)
 ```bash
 uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --enrich --enrich-output outputs/enrichment_results.json
+```
+
+### Phase 5 (Unified Workflow with Optional LangGraph, LangSmith & Tavily)
+```bash
+uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --enrich --enrich-output outputs/enrichment_results_phase5.json
 ```
 
 ## Output Structure (`outputs/crawl_results.json`)

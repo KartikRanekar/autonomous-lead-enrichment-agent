@@ -7,19 +7,16 @@ import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 
-from lead_enrichment.confidence import calculate_confidence_score, derive_enrichment_status
 from lead_enrichment.config import Settings, get_settings
-from lead_enrichment.content_processor import process_crawled_pages
 from lead_enrichment.crawler import CrawlRunOutput, WebsiteCrawler
 from lead_enrichment.domain import validate_domains
-from lead_enrichment.email_extractor import extract_email_candidates
 from lead_enrichment.llm_extractor import GeminiExtractor
 from lead_enrichment.logging_config import configure_logging
+from lead_enrichment.pipeline import run_enrichment_pipeline
 from lead_enrichment.schemas import (
     CompanyEnrichmentResult,
     EnrichmentRun,
     ExecutionSummary,
-    ExtractionInput,
 )
 
 
@@ -135,77 +132,11 @@ async def _run_enrich(
     extractor: GeminiExtractor | None = None,
     crawler: WebsiteCrawler | None = None,
 ) -> EnrichmentRun:
-    validation = validate_domains(raw_domains)
-    if crawler is not None:
-        crawl_results, _ = await crawler.crawl_domains(validation.accepted)
-    else:
-        async with WebsiteCrawler(settings) as owned_crawler:
-            crawl_results, _ = await owned_crawler.crawl_domains(validation.accepted)
-
-    llm_extractor = extractor or GeminiExtractor(settings)
-    companies: list[CompanyEnrichmentResult] = []
-
-    for norm_domain, crawl_result in zip(validation.accepted, crawl_results, strict=True):
-        try:
-            processed = process_crawled_pages(crawl_result.pages)
-            emails = extract_email_candidates(processed.pages)
-
-            extraction_input = ExtractionInput(
-                domain=crawl_result.domain,
-                pages=processed.pages,
-                email_candidates=emails,
-            )
-            llm_result = llm_extractor.extract(extraction_input)
-
-            warnings = list(crawl_result.warnings) + list(llm_result.warnings)
-            errors = list(crawl_result.errors) + list(llm_result.errors)
-            confidence = calculate_confidence_score(
-                extraction=llm_result.extraction,
-                processed_pages=processed.pages,
-                email_candidates=emails,
-                crawl_result=crawl_result,
-            )
-            status = derive_enrichment_status(
-                extraction=llm_result.extraction,
-                crawl_result=crawl_result,
-                errors=llm_result.errors,
-            )
-
-            companies.append(
-                CompanyEnrichmentResult(
-                    input_domain=norm_domain.input_domain,
-                    canonical_domain=norm_domain.canonical_domain,
-                    status=status,
-                    extracted_data=llm_result.extraction,
-                    data_confidence_score=confidence,
-                    crawl_summary=crawl_result,
-                    warnings=warnings,
-                    errors=errors,
-                )
-            )
-        except Exception as exc:
-            companies.append(
-                CompanyEnrichmentResult(
-                    input_domain=norm_domain.input_domain,
-                    canonical_domain=norm_domain.canonical_domain,
-                    status="failed",
-                    extracted_data=None,
-                    data_confidence_score=0.0,
-                    crawl_summary=crawl_result,
-                    warnings=list(crawl_result.warnings),
-                    errors=list(crawl_result.errors) + [f"Unhandled enrichment error: {exc}"],
-                )
-            )
-
-    summary = build_execution_summary(
-        total=len(raw_domains),
-        companies=companies,
-        rejected_count=len(validation.rejected),
-    )
-    return EnrichmentRun(
-        execution_summary=summary,
-        companies=companies,
-        rejected_domains=validation.rejected,
+    return await run_enrichment_pipeline(
+        settings,
+        raw_domains,
+        crawler=crawler,
+        extractor=extractor,
     )
 
 

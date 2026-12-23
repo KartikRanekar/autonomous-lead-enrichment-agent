@@ -26,7 +26,18 @@ class Settings(BaseSettings):
 
     tavily_api_key: SecretStr | None = None
     enable_tavily: bool = False
+    enable_tavily_fallback: bool | None = None
+    tavily_max_searches: int = Field(default=3, ge=1, le=10)
+    tavily_max_results: int = Field(default=4, ge=1, le=10)
+    tavily_timeout_s: float = Field(default=20.0, ge=2.0, le=120.0)
+
     enable_langgraph: bool = False
+
+    enable_langsmith: bool | None = None
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr | None = None
+    langsmith_project: str = "autonomous-lead-enrichment-agent"
+    langsmith_endpoint: str | None = None
 
     max_pages: int = Field(default=10, ge=1, le=100)
     max_crawl_depth: int = Field(default=2, ge=0, le=5)
@@ -42,6 +53,30 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
     output_dir: Path = Path("outputs")
+
+    @field_validator("langsmith_endpoint")
+    @classmethod
+    def normalize_langsmith_endpoint(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().rstrip("/")
+        if cleaned.endswith("."):
+            cleaned = cleaned.rstrip(".")
+        return cleaned or None
+
+    @property
+    def is_tavily_enabled(self) -> bool:
+        """Return True if Tavily fallback is enabled via either feature flag."""
+        if self.enable_tavily_fallback is not None:
+            return self.enable_tavily_fallback
+        return self.enable_tavily
+
+    @property
+    def is_langsmith_enabled(self) -> bool:
+        """Return True if LangSmith tracing is enabled via either feature flag."""
+        if self.enable_langsmith is not None:
+            return self.enable_langsmith
+        return self.langsmith_tracing
 
     @field_validator("log_level")
     @classmethod

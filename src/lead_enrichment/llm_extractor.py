@@ -16,7 +16,8 @@ from lead_enrichment.config import Settings
 from lead_enrichment.email_extractor import build_contact_points
 from lead_enrichment.evidence_validator import validate_and_enrich_evidence
 from lead_enrichment.prompts import SYSTEM_INSTRUCTION, build_extraction_prompt
-from lead_enrichment.schemas import ExtractionInput, LLMExtraction
+from lead_enrichment.schemas import CrawledPage, ExtractionInput, LLMExtraction
+from lead_enrichment.tracing import TracingState, trace_span
 
 logger = logging.getLogger("lead_enrichment.llm_extractor")
 
@@ -35,7 +36,11 @@ class GeminiExtractionResult:
     input_tokens: int | None = None
     output_tokens: int | None = None
     total_tokens: int | None = None
+    llm_calls: int = 0
     validation_retried: bool = False
+    validation_retry_count: int = 0
+    evidence_accepted: int = 0
+    evidence_rejected: int = 0
 
 
 def _strip_additional_properties(node: Any) -> Any:
@@ -110,15 +115,32 @@ class GeminiExtractor:
         domain: str,
         prompt: str,
         config: types.GenerateContentConfig,
+        result: GeminiExtractionResult,
+        tracing: TracingState | None = None,
     ) -> tuple[Any | None, str | None]:
         attempts = self._settings.max_retries + 1
         for attempt in range(attempts):
             try:
-                response = client.models.generate_content(
-                    model=self._settings.gemini_model,
-                    contents=prompt,
-                    config=config,
-                )
+                result.llm_calls += 1
+                with trace_span(
+                    tracing,
+                    name="gemini_generate_content",
+                    run_type="llm",
+                    inputs={
+                        "domain": domain,
+                        "model": self._settings.gemini_model,
+                        "attempt": attempt + 1,
+                    },
+                    metadata={"domain": domain, "model": self._settings.gemini_model},
+                ) as span_out:
+                    response = client.models.generate_content(
+                        model=self._settings.gemini_model,
+                        contents=prompt,
+                        config=config,
+                    )
+                    usage = getattr(response, "usage_metadata", None)
+                    if usage is not None:
+                        span_out["total_tokens"] = getattr(usage, "total_token_count", None)
                 return response, None
             except Exception as exc:
                 if attempt < attempts - 1 and _is_transient_error(exc):
@@ -140,7 +162,13 @@ class GeminiExtractor:
 
         return None, "Gemini API failed after exhausting retries."
 
-    def extract(self, extraction_input: ExtractionInput) -> GeminiExtractionResult:
+    def extract(
+        self,
+        extraction_input: ExtractionInput,
+        *,
+        external_pages: list[CrawledPage] | None = None,
+        tracing: TracingState | None = None,
+    ) -> GeminiExtractionResult:
         """Run structured extraction for one domain with validation recovery and evidence checks."""
         result = GeminiExtractionResult()
         domain = extraction_input.domain
@@ -172,13 +200,21 @@ class GeminiExtractor:
         for val_attempt in range(_MAX_VALIDATION_CORRECTION_ATTEMPTS + 1):
             if val_attempt > 0:
                 result.validation_retried = True
+                result.validation_retry_count += 1
                 logger.warning(
                     "[%s] Retrying Gemini extraction once to recover from validation error: %s",
                     domain,
                     last_validation_error,
                 )
 
-            response, api_error = self._call_with_transient_retries(client, domain, prompt, config)
+            response, api_error = self._call_with_transient_retries(
+                client,
+                domain,
+                prompt,
+                config,
+                result,
+                tracing=tracing,
+            )
             if api_error is not None:
                 result.errors.append(api_error)
                 break
@@ -229,7 +265,10 @@ class GeminiExtractor:
         extraction, evidence_report = validate_and_enrich_evidence(
             extraction,
             extraction_input.pages,
+            external_pages=external_pages or (),
         )
+        result.evidence_accepted = evidence_report.retained
+        result.evidence_rejected = evidence_report.removed + evidence_report.linkedin_removed
         result.warnings.extend(evidence_report.warnings)
 
         logger.info(

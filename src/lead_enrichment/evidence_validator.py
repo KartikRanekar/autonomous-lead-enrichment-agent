@@ -141,6 +141,8 @@ def _validate_evidence_list(
 def validate_and_enrich_evidence(
     extraction: LLMExtraction,
     pages: Sequence[CrawledPage],
+    *,
+    external_pages: Sequence[CrawledPage] = (),
 ) -> tuple[LLMExtraction, EvidenceValidationReport]:
     """Validate URLs, excerpts, LinkedIn provenance, and populate ``retrieved_at``.
 
@@ -148,7 +150,8 @@ def validate_and_enrich_evidence(
     fabricating replacements or discarding valid claims unnecessarily.
     """
     report = EvidenceValidationReport()
-    by_url, searchable_text, linkedin_urls = _build_page_index(pages)
+    all_pages = [*pages, *external_pages]
+    by_url, searchable_text, linkedin_urls = _build_page_index(all_pages)
 
     extraction.overview_evidence = _validate_evidence_list(
         extraction.overview_evidence,

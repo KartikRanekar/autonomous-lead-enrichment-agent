@@ -509,10 +509,10 @@ def test_controlled_multi_domain_isolation_and_summary() -> None:
         )
 
     class _MixedExtractor(GeminiExtractor):
-        def extract(self, extraction_input: ExtractionInput):  # type: ignore[override]
+        def extract(self, extraction_input: ExtractionInput, **kwargs: object):  # type: ignore[override]
             if extraction_input.domain == "partial.example":
                 raise RuntimeError("Simulated unexpected extractor crash")
-            return super().extract(extraction_input)
+            return super().extract(extraction_input, **kwargs)  # type: ignore[arg-type]
 
     valid_json = json.dumps(
         {
