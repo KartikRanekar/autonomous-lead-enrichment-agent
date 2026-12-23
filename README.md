@@ -2,92 +2,118 @@
 
 ## Objective
 
-Autonomous Lead Enrichment Agent is a Python pipeline designed to validate company domains, gather structured text and metadata from official company websites, extract evidence-backed business intelligence, and emit deterministic, schema-validated JSON output.
+Autonomous Lead Enrichment Agent is a Python pipeline designed to validate company domains, discover and crawl relevant official company webpages, extract evidence-backed business intelligence, and emit deterministic, schema-validated JSON output.
 
-## Current Scope (Phase 1 — Foundation Only)
+## Current Scope
 
-### Implemented in Phase 1
+### Implemented in Phase 1 (Foundation)
 - `src`-layout Python 3.11+ package (`lead_enrichment`) managed with `uv` and locked via `uv.lock`.
 - Offline domain parsing, normalization, IDNA encoding check, syntax/safety validation, and deduplication (`domain.py`).
 - Strongly typed Pydantic v2 models defining the end-to-end data contract (`schemas.py`).
 - Environment-based configuration via `pydantic-settings` and `.env.example` (`config.py`), runnable with no API keys.
 - Standard Python console + file logging (`logs/app.log`) without duplicate handlers or secret exposure (`logging_config.py`).
-- Initial `argparse` CLI that validates inputs and exports pretty-printed JSON with `not_started` records (`cli.py`).
-- Automated unit tests (`pytest`) and linting configuration (`ruff`).
+- Initial `argparse` CLI generating pretty-printed JSON with `not_started` records (`cli.py`).
+
+### Implemented in Phase 2 (Website Discovery & Browser Automation)
+- Asynchronous Playwright Chromium crawler (`crawler.py`) reusing a single browser instance across domains with isolated per-domain contexts, timeouts, bounded retries, conservative concurrency, and safe shutdown.
+- Website discovery engine (`discovery.py`) covering:
+  - Homepage retrieval and internal anchor link extraction.
+  - `robots.txt` fetching, parsing, rule enforcement, and declared sitemap discovery.
+  - Sitemap and sitemap index XML parsing with `/sitemap.xml` fallback and malformed/error handling.
+  - Deterministic page categorization (`homepage`, `about`, `team`, `contact`, `product`, `pricing`, `customers`, `other`) and relevance ranking.
+  - Exclusion of auth/login/signup/cart/legal/download pages, noisy subdomains, and external domains.
+- HTML-to-clean-text extraction (`content_extractor.py`) using Trafilatura as primary extractor with BeautifulSoup fallback; raw HTML is never stored in Pydantic models.
+- Explicit `--crawl` CLI flag emitting `CrawlRunOutput` JSON with validated `CrawlResult` and `CrawledPage` objects and run-level metrics.
+- `build_extraction_input()` helper bridging `CrawlResult` to Phase 1's `ExtractionInput` contract.
+
+### Implemented in Phase 3 (Content Processing & Gemini LLM Integration)
+- Hyperlink preservation (`PreservedLink` on `CrawledPage`, backward-compatible) capturing LinkedIn profile/company URLs, `mailto:` links, and relevant contact links before raw HTML is discarded.
+- Content processing pipeline (`content_processor.py`): whitespace normalization, repeated nav/footer boilerplate stripping, cookie/consent-only & low-information filtering, and duplicate/near-duplicate detection.
+- Deterministic email extraction (`email_extractor.py`): regex + validation across `mailto:` links, page titles, and clean text, with placeholder filtering, deduplication, and deterministic categorization (`sales`, `support`, `press`, `general`, etc.).
+- Prompt safety & grounding (`prompts.py`): untrusted-data delimiting with prompt-injection resistance, two-sentence overview rule, and strict evidence/no-hallucination instructions.
+- Official `google-genai` integration (`llm_extractor.py`): structured Pydantic `LLMExtraction` output, bounded transient retries, token/duration logging, post-validation LinkedIn URL provenance check, and deterministic `contact_points` merge.
+- Deterministic heuristic confidence scoring (`confidence.py`): rule-based `[0.0, 1.0]` score (not a calibrated probability) based on source coverage, verified evidence, ICP, leadership/LinkedIn provenance, and public contact coverage.
+- Explicit `--enrich` / `--enrich-output` CLI mode emitting Phase 1 `EnrichmentRun` JSON.
 
 ### Planned for Future Phases (Not Yet Implemented)
-- Web crawling and page discovery (`httpx` / `playwright`).
-- HTML cleaning and email candidate extraction.
-- LLM-based structured extraction (Gemini API).
 - External search enrichment (Tavily API, gated by `ENABLE_TAVILY`).
 - Multi-step workflow orchestration (LangGraph, gated by `ENABLE_LANGGRAPH`).
-- Deterministic `data_confidence_score` calculation from verified evidence.
-
-No network calls, DNS lookups, crawling, or AI API calls occur in Phase 1.
+- Observability/tracing (LangSmith).
 
 ## Architecture & Module Responsibilities
 
 ```text
 src/lead_enrichment/
-├── __init__.py        # Public package exports
-├── domain.py          # Offline domain validation, normalization, and deduplication
-├── schemas.py         # Pydantic v2 models and crawler-to-extractor data contracts
-├── config.py          # pydantic-settings configuration with safe defaults
-├── logging_config.py  # Console + file logging setup (logs/app.log)
-└── cli.py             # argparse CLI entrypoint for Phase 1 JSON generation
+├── __init__.py           # Public package exports
+├── domain.py             # Offline domain validation, normalization, and deduplication
+├── schemas.py            # Pydantic v2 models and crawler-to-extractor data contracts
+├── config.py             # pydantic-settings configuration with safe defaults
+├── logging_config.py     # Console + file logging setup (logs/app.log)
+├── content_extractor.py  # Trafilatura + BeautifulSoup clean-text & title extraction
+├── discovery.py          # robots.txt, sitemaps, internal links, categorization, ranking
+├── crawler.py            # Async Playwright browser engine, retries, bounded crawl
+└── cli.py                # argparse CLI supporting Phase 1 and Phase 2 (--crawl)
 tests/
-├── test_domain.py     # Domain validation, normalization, and rejection tests
-└── test_schemas.py    # Schema validation, contract enforcement, and CLI run tests
+├── test_domain.py             # Domain validation, normalization, and rejection tests
+├── test_schemas.py            # Schema validation, contract enforcement, and CLI run tests
+├── test_content_extractor.py  # Title, meta, and clean-text extraction tests
+├── test_discovery.py          # robots.txt, sitemap, link filtering, categorization, ranking tests
+└── test_crawler.py            # Mocked crawler integration and failure-isolation tests
 ```
 
-## Crawler-to-Extractor Data Contract
-
-The future crawler must hand off data to the extractor through `ExtractionInput`, containing only cleaned text, structured metadata, and source URLs—never raw HTML:
-
-- **`ExtractionInput`**: `domain`, `pages: list[CrawledPage]`, `email_candidates: list[EmailCandidate]`
-- **`CrawledPage`**: `domain`, `requested_url`, `final_url`, `title`, `page_category`, `retrieval_method`, `status`, `http_status_code`, `clean_text`, `discovered_from`, `fetched_at`, `error_message` (`extra="forbid"` rejects unexpected fields such as `raw_html`).
-- **`EmailCandidate`**: `email`, `source_url`, `evidence`
-- **`LLMExtraction`**: `company_overview`, `overview_evidence`, `target_audience`, `contact_points`, `leadership`.
-  - Intentionally excludes `data_confidence_score`, which is reserved for deterministic application logic on `CompanyEnrichmentResult`.
-
-All list fields default to `[]` (never `null`). Genuinely unavailable extracted fields are nullable (`None`).
-
-## Installation (using `uv`)
+## Installation & Playwright Setup
 
 Requires Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
+uv run playwright install chromium
 ```
 
 ## Environment Configuration
 
-Copy `.env.example` to `.env` if you want to customize runtime settings (not required in Phase 1):
+Copy `.env.example` to `.env` if you want to customize runtime settings (no API keys required in Phases 1–2):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | unset | Future Gemini API key (unused in Phase 1) |
+| `GEMINI_API_KEY` | unset | Future Gemini API key (unused in Phases 1–2) |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Future Gemini model name |
-| `TAVILY_API_KEY` | unset | Future Tavily API key (unused in Phase 1) |
+| `TAVILY_API_KEY` | unset | Future Tavily API key (unused in Phases 1–2) |
 | `ENABLE_TAVILY` | `false` | Feature flag for future Tavily search |
 | `ENABLE_LANGGRAPH` | `false` | Feature flag for future LangGraph orchestration |
-| `MAX_PAGES` | `10` | Maximum pages per domain for future crawling |
-| `MAX_RETRIES` | `2` | Retry limit for future HTTP/browser requests |
-| `NAVIGATION_TIMEOUT_MS` | `30000` | Timeout in ms for future browser navigation |
+| `MAX_PAGES` | `10` | Maximum pages crawled per domain |
+| `MAX_CRAWL_DEPTH` | `2` | Maximum discovery link depth from homepage |
+| `MAX_RETRIES` | `2` | Bounded retries for transient failures (timeouts, 429, 5xx) |
+| `MAX_CONCURRENT_PAGES` | `2` | Per-domain concurrent browser page limit |
+| `NAVIGATION_TIMEOUT_MS` | `30000` | Playwright navigation timeout in milliseconds |
+| `USER_AGENT` | `Mozilla/5.0 (compatible; LeadEnrichmentBot/0.2; ...)` | HTTP and browser User-Agent string |
 | `LOG_LEVEL` | `INFO` | Logging verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`) |
 | `OUTPUT_DIR` | `outputs` | Default directory for generated JSON artifacts |
 
-API keys are stored using `SecretStr` and are never logged.
-
 ## Usage
 
-Generate the initial Phase 1 output JSON:
-
+### Phase 1 (Domain Validation Only)
 ```bash
 uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --output outputs/initial_output.json
 ```
 
-The CLI prints accepted and rejected domains, creates the output directory if needed, logs execution details to `logs/app.log`, and writes valid pretty-printed JSON with status `not_started` and no fabricated company data.
+### Phase 2 (Discovery & Browser Crawling)
+```bash
+uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --crawl --crawl-output outputs/crawl_results.json
+```
+
+### Phase 3 (Full Enrichment Pipeline with Gemini)
+Requires `GEMINI_API_KEY` (and optional `GEMINI_MODEL`, `GEMINI_TIMEOUT_S`) in `.env`.
+```bash
+uv run python -m lead_enrichment.cli --domains postman.com --enrich --enrich-output outputs/postman_enriched.json
+```
+
+## Output Structure (`outputs/crawl_results.json`)
+
+- `schema_version`: Output schema version (`"1.0.0"`)
+- `generated_at`: UTC timestamp
+- `metrics`: `total_domains_processed`, `total_pages_discovered`, `total_pages_attempted`, `successful_pages`, `failed_pages`, `total_duration_seconds`
+- `results`: List of Phase 1-compatible `CrawlResult` objects, each containing `domain`, `status`, `pages` (`CrawledPage` without raw HTML), `pages_discovered`, `pages_succeeded`, `pages_failed`, `warnings`, and `errors`.
 
 ## Testing & Linting
 
@@ -95,3 +121,10 @@ The CLI prints accepted and rejected domains, creates the output directory if ne
 uv run pytest
 uv run ruff check .
 ```
+
+All unit and integration tests mock browser and network calls and do not depend on live websites.
+
+## Known Limitations
+- No CAPTCHA, login, or anti-bot circumvention is implemented; sites blocking automated headless browsers are recorded honestly with their HTTP status or error message.
+- Heuristic URL/anchor categorization may classify unconventional marketing slugs as `other`.
+- LLM extraction, email candidate parsing, Tavily search, and LangGraph orchestration are deferred to later phases.

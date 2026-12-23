@@ -22,14 +22,21 @@ class Settings(BaseSettings):
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash"
+    gemini_timeout_s: float = Field(default=60.0, ge=5.0, le=300.0)
 
     tavily_api_key: SecretStr | None = None
     enable_tavily: bool = False
     enable_langgraph: bool = False
 
     max_pages: int = Field(default=10, ge=1, le=100)
+    max_crawl_depth: int = Field(default=2, ge=0, le=5)
     max_retries: int = Field(default=2, ge=0, le=10)
+    max_concurrent_pages: int = Field(default=2, ge=1, le=10)
     navigation_timeout_ms: int = Field(default=30_000, ge=1_000, le=120_000)
+    user_agent: str = (
+        "Mozilla/5.0 (compatible; LeadEnrichmentBot/0.2; "
+        "+https://github.com/autonomous-lead-enrichment-agent)"
+    )
 
     log_level: str = "INFO"
     output_dir: Path = Path("outputs")

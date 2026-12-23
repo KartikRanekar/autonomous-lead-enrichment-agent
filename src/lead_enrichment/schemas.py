@@ -22,6 +22,7 @@ PageCategory = Literal[
 RetrievalMethod = Literal["playwright", "httpx"]
 PageStatus = Literal["success", "failed", "skipped"]
 EnrichmentStatus = Literal["not_started", "success", "partial_success", "failed"]
+PreservedLinkType = Literal["linkedin_profile", "linkedin_company", "mailto", "contact", "other"]
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
@@ -50,6 +51,16 @@ class SourceEvidence(BaseModel):
     retrieved_at: datetime | None = None
 
 
+class PreservedLink(BaseModel):
+    """Relevant hyperlink preserved before raw HTML is discarded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    text: str = ""
+    link_type: PreservedLinkType = "other"
+
+
 class CrawledPage(BaseModel):
     """Cleaned page representation emitted by the future crawler (no raw HTML)."""
 
@@ -67,6 +78,7 @@ class CrawledPage(BaseModel):
     discovered_from: str | None = None
     fetched_at: datetime | None = None
     error_message: str | None = None
+    preserved_links: list[PreservedLink] = Field(default_factory=list)
 
 
 class EmailCandidate(BaseModel):
