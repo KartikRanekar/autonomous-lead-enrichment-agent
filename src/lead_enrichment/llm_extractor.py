@@ -1,4 +1,4 @@
-"""Google Gemini structured extraction client using the official ``google-genai`` SDK."""
+"""Google Gemini structured extraction client with transient and validation retries."""
 
 from __future__ import annotations
 
@@ -14,12 +14,14 @@ from pydantic import ValidationError
 
 from lead_enrichment.config import Settings
 from lead_enrichment.email_extractor import build_contact_points
+from lead_enrichment.evidence_validator import validate_and_enrich_evidence
 from lead_enrichment.prompts import SYSTEM_INSTRUCTION, build_extraction_prompt
 from lead_enrichment.schemas import ExtractionInput, LLMExtraction
 
 logger = logging.getLogger("lead_enrichment.llm_extractor")
 
 _RETRYABLE_HTTP_CODES = {429, 500, 502, 503, 504}
+_MAX_VALIDATION_CORRECTION_ATTEMPTS = 1
 
 
 @dataclass
@@ -33,39 +35,7 @@ class GeminiExtractionResult:
     input_tokens: int | None = None
     output_tokens: int | None = None
     total_tokens: int | None = None
-
-
-def _collect_allowed_linkedin_urls(extraction_input: ExtractionInput) -> set[str]:
-    """Collect every LinkedIn URL genuinely present in preserved links or source text."""
-    allowed: set[str] = set()
-    for page in extraction_input.pages:
-        for link in page.preserved_links:
-            if link.link_type in {"linkedin_profile", "linkedin_company"}:
-                allowed.add(link.url.rstrip("/").lower())
-    return allowed
-
-
-def _sanitize_linkedin_urls(
-    extraction: LLMExtraction,
-    extraction_input: ExtractionInput,
-    warnings: list[str],
-) -> LLMExtraction:
-    """Ensure no guessed or hallucinated LinkedIn URLs survive post-validation."""
-    allowed = _collect_allowed_linkedin_urls(extraction_input)
-    all_text = "\n".join(page.clean_text.lower() for page in extraction_input.pages)
-
-    for member in extraction.leadership:
-        if not member.linkedin_url:
-            continue
-        candidate = member.linkedin_url.rstrip("/").lower()
-        if candidate not in allowed and candidate not in all_text:
-            warnings.append(
-                f"Removed unverified LinkedIn URL for '{member.name}' "
-                "(not present in preserved links or crawled text)."
-            )
-            member.linkedin_url = None
-            member.linkedin_evidence = []
-    return extraction
+    validation_retried: bool = False
 
 
 def _strip_additional_properties(node: Any) -> Any:
@@ -97,8 +67,24 @@ def _is_transient_error(exc: Exception) -> bool:
     return False
 
 
+def _accumulate_usage(result: GeminiExtractionResult, response: Any) -> None:
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        return
+    prompt_tokens = getattr(usage, "prompt_token_count", None)
+    output_tokens = getattr(usage, "candidates_token_count", None)
+    total_tokens = getattr(usage, "total_token_count", None)
+
+    if isinstance(prompt_tokens, int):
+        result.input_tokens = (result.input_tokens or 0) + prompt_tokens
+    if isinstance(output_tokens, int):
+        result.output_tokens = (result.output_tokens or 0) + output_tokens
+    if isinstance(total_tokens, int):
+        result.total_tokens = (result.total_tokens or 0) + total_tokens
+
+
 class GeminiExtractor:
-    """Calls Gemini with structured Pydantic output and bounded retries."""
+    """Calls Gemini with structured Pydantic output, transient retries, and validation recovery."""
 
     def __init__(self, settings: Settings, client: Any | None = None) -> None:
         self._settings = settings
@@ -118,8 +104,44 @@ class GeminiExtractor:
         )
         return self._client
 
+    def _call_with_transient_retries(
+        self,
+        client: Any,
+        domain: str,
+        prompt: str,
+        config: types.GenerateContentConfig,
+    ) -> tuple[Any | None, str | None]:
+        attempts = self._settings.max_retries + 1
+        for attempt in range(attempts):
+            try:
+                response = client.models.generate_content(
+                    model=self._settings.gemini_model,
+                    contents=prompt,
+                    config=config,
+                )
+                return response, None
+            except Exception as exc:
+                if attempt < attempts - 1 and _is_transient_error(exc):
+                    delay = min(1.0 * (2**attempt), self._settings.max_retry_after_s)
+                    logger.warning(
+                        "[%s] Transient Gemini API error (attempt %d/%d): %s. Retrying in %.1fs",
+                        domain,
+                        attempt + 1,
+                        attempts,
+                        exc.__class__.__name__,
+                        delay,
+                    )
+                    time.sleep(delay)
+                    continue
+
+                err_msg = f"Gemini API error ({exc.__class__.__name__}): {exc}"
+                logger.error("[%s] %s", domain, err_msg)
+                return None, err_msg
+
+        return None, "Gemini API failed after exhausting retries."
+
     def extract(self, extraction_input: ExtractionInput) -> GeminiExtractionResult:
-        """Run structured extraction for one domain without crashing on API/validation errors."""
+        """Run structured extraction for one domain with validation recovery and evidence checks."""
         result = GeminiExtractionResult()
         domain = extraction_input.domain
 
@@ -134,7 +156,7 @@ class GeminiExtractor:
             result.errors.append(str(exc))
             return result
 
-        prompt = build_extraction_prompt(extraction_input)
+        base_prompt = build_extraction_prompt(extraction_input)
         config = types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
             response_mime_type="application/json",
@@ -142,78 +164,89 @@ class GeminiExtractor:
             temperature=0.1,
         )
 
-        attempts = self._settings.max_retries + 1
         started = time.perf_counter()
-        response: Any | None = None
+        prompt = base_prompt
+        extraction: LLMExtraction | None = None
+        last_validation_error: str | None = None
 
-        for attempt in range(attempts):
-            try:
-                response = client.models.generate_content(
-                    model=self._settings.gemini_model,
-                    contents=prompt,
-                    config=config,
+        for val_attempt in range(_MAX_VALIDATION_CORRECTION_ATTEMPTS + 1):
+            if val_attempt > 0:
+                result.validation_retried = True
+                logger.warning(
+                    "[%s] Retrying Gemini extraction once to recover from validation error: %s",
+                    domain,
+                    last_validation_error,
                 )
-                break
-            except Exception as exc:
-                if attempt < attempts - 1 and _is_transient_error(exc):
-                    delay = 1.0 * (attempt + 1)
-                    logger.warning(
-                        "[%s] Transient Gemini API error (attempt %d/%d): %s. Retrying in %.1fs",
-                        domain,
-                        attempt + 1,
-                        attempts,
-                        exc.__class__.__name__,
-                        delay,
-                    )
-                    time.sleep(delay)
-                    continue
 
-                err_msg = f"Gemini API error ({exc.__class__.__name__}): {exc}"
-                logger.error("[%s] %s", domain, err_msg)
-                result.errors.append(err_msg)
-                result.duration_seconds = round(time.perf_counter() - started, 3)
-                return result
+            response, api_error = self._call_with_transient_retries(client, domain, prompt, config)
+            if api_error is not None:
+                result.errors.append(api_error)
+                break
+
+            _accumulate_usage(result, response)
+            raw_text = getattr(response, "text", None) or ""
+            if not raw_text.strip():
+                last_validation_error = "Gemini returned an empty response."
+                logger.warning("[%s] %s", domain, last_validation_error)
+            else:
+                try:
+                    extraction = LLMExtraction.model_validate_json(raw_text)
+                    last_validation_error = None
+                    break
+                except ValidationError as exc:
+                    error_details = "; ".join(
+                        f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"
+                        for err in exc.errors()[:5]
+                    )
+                    last_validation_error = (
+                        f"Pydantic validation failed ({exc.error_count()} error(s)): "
+                        f"{error_details}"
+                    )
+                    logger.warning("[%s] %s", domain, last_validation_error)
+
+            if val_attempt < _MAX_VALIDATION_CORRECTION_ATTEMPTS:
+                prompt = (
+                    f"{base_prompt}\n\n"
+                    "<validation_correction>\n"
+                    "Your previous JSON output failed strict schema validation with:\n"
+                    f"{last_validation_error}\n"
+                    "Return a corrected JSON object that strictly satisfies the schema. "
+                    "Do not invent or fabricate facts; use null or [] for unavailable fields.\n"
+                    "</validation_correction>"
+                )
 
         result.duration_seconds = round(time.perf_counter() - started, 3)
 
-        usage = getattr(response, "usage_metadata", None)
-        if usage is not None:
-            result.input_tokens = getattr(usage, "prompt_token_count", None)
-            result.output_tokens = getattr(usage, "candidates_token_count", None)
-            result.total_tokens = getattr(usage, "total_token_count", None)
-
-        raw_text = getattr(response, "text", None) or ""
-        if not raw_text.strip():
-            msg = "Gemini returned an empty response."
-            logger.error("[%s] %s", domain, msg)
-            result.errors.append(msg)
+        if extraction is None:
+            if last_validation_error and last_validation_error not in result.errors:
+                result.errors.append(last_validation_error)
             return result
 
-        try:
-            extraction = LLMExtraction.model_validate_json(raw_text)
-        except ValidationError as exc:
-            msg = f"Pydantic validation failed for Gemini response: {exc.error_count()} error(s)."
-            logger.error("[%s] %s", domain, msg)
-            result.errors.append(msg)
-            return result
-
-        extraction = _sanitize_linkedin_urls(extraction, extraction_input, result.warnings)
-
-        # Always populate contact_points deterministically from Python-extracted emails.
+        # Populate contact_points deterministically from Python-extracted emails.
         extraction.contact_points = build_contact_points(extraction_input.email_candidates)
+
+        # Validate all source URLs, excerpts, LinkedIn provenance, and populate retrieved_at.
+        extraction, evidence_report = validate_and_enrich_evidence(
+            extraction,
+            extraction_input.pages,
+        )
+        result.warnings.extend(evidence_report.warnings)
 
         logger.info(
             "[%s] Gemini extraction succeeded in %.2fs | model=%s | "
-            "tokens(in=%s, out=%s, total=%s) | icp=%d | leadership=%d | contacts=%d",
+            "tokens(in=%s, out=%s, total=%s) | validation_retried=%s | "
+            "icp=%d | leadership=%d | contacts=%d | evidence_removed=%d",
             domain,
             result.duration_seconds,
             self._settings.gemini_model,
             result.input_tokens,
             result.output_tokens,
             result.total_tokens,
+            result.validation_retried,
             len(extraction.target_audience),
             len(extraction.leadership),
             len(extraction.contact_points),
+            evidence_report.removed + evidence_report.linkedin_removed,
         )
         result.extraction = extraction
         return result

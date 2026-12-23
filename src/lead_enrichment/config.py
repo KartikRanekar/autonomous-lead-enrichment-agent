@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     max_retries: int = Field(default=2, ge=0, le=10)
     max_concurrent_pages: int = Field(default=2, ge=1, le=10)
     navigation_timeout_ms: int = Field(default=30_000, ge=1_000, le=120_000)
+    http_timeout_s: float = Field(default=15.0, ge=1.0, le=120.0)
+    max_retry_after_s: float = Field(default=10.0, ge=0.0, le=60.0)
     user_agent: str = (
         "Mozilla/5.0 (compatible; LeadEnrichmentBot/0.2; "
         "+https://github.com/autonomous-lead-enrichment-agent)"

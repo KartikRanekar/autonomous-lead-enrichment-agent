@@ -35,6 +35,15 @@ Autonomous Lead Enrichment Agent is a Python pipeline designed to validate compa
 - Deterministic heuristic confidence scoring (`confidence.py`): rule-based `[0.0, 1.0]` score (not a calibrated probability) based on source coverage, verified evidence, ICP, leadership/LinkedIn provenance, and public contact coverage.
 - Explicit `--enrich` / `--enrich-output` CLI mode emitting Phase 1 `EnrichmentRun` JSON.
 
+### Implemented in Phase 4 (Resilience & Validation)
+- Configurable timeouts across Playwright launch/navigation (`NAVIGATION_TIMEOUT_MS`), HTTPX requests (`HTTP_TIMEOUT_S`), and Gemini API calls (`GEMINI_TIMEOUT_S`).
+- Bounded exponential backoff retries for transient failures (timeouts, 429, 5xx) with `Retry-After` support capped by `MAX_RETRY_AFTER_S`; non-retryable failures (`401`, `403`, `404`, invalid domains, auth errors) fail fast.
+- Recoverable **HTTPX fallback** when Playwright fails due to timeouts, network errors, empty HTML, or 429/5xx — respecting domain boundaries and `robots.txt`, feeding HTML through the same extractor pipeline, and recording `retrieval_method: "httpx"`.
+- One bounded **LLM validation recovery retry** when Gemini returns malformed JSON or Pydantic-invalid output, passing validation error details back to the model without fabricating fields.
+- Reusable **evidence validator** (`evidence_validator.py`): checks `http`/`https` schemes, confirms every `source_url` was retrieved, verifies excerpt support against page content, verifies LinkedIn URLs against preserved HTML links, and populates `SourceEvidence.retrieved_at` from `CrawledPage.fetched_at`.
+- Hardened deterministic confidence scorer (`confidence.py`) accounting for excerpt support and crawl completeness.
+- Per-domain failure isolation across both crawling and enrichment so one failing domain never aborts the rest of the run.
+
 ### Planned for Future Phases (Not Yet Implemented)
 - External search enrichment (Tavily API, gated by `ENABLE_TAVILY`).
 - Multi-step workflow orchestration (LangGraph, gated by `ENABLE_LANGGRAPH`).
@@ -86,6 +95,9 @@ Copy `.env.example` to `.env` if you want to customize runtime settings (no API 
 | `MAX_RETRIES` | `2` | Bounded retries for transient failures (timeouts, 429, 5xx) |
 | `MAX_CONCURRENT_PAGES` | `2` | Per-domain concurrent browser page limit |
 | `NAVIGATION_TIMEOUT_MS` | `30000` | Playwright navigation timeout in milliseconds |
+| `HTTP_TIMEOUT_S` | `15` | Timeout in seconds for HTTPX robots/sitemap/fallback requests |
+| `MAX_RETRY_AFTER_S` | `10` | Maximum sleep cap in seconds for `Retry-After` / backoff |
+| `GEMINI_TIMEOUT_S` | `60` | Timeout in seconds for Gemini API requests |
 | `USER_AGENT` | `Mozilla/5.0 (compatible; LeadEnrichmentBot/0.2; ...)` | HTTP and browser User-Agent string |
 | `LOG_LEVEL` | `INFO` | Logging verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`) |
 | `OUTPUT_DIR` | `outputs` | Default directory for generated JSON artifacts |
@@ -102,10 +114,15 @@ uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai 
 uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --crawl --crawl-output outputs/crawl_results.json
 ```
 
-### Phase 3 (Full Enrichment Pipeline with Gemini)
+### Phase 3 (Single-Domain Enrichment with Gemini)
 Requires `GEMINI_API_KEY` (and optional `GEMINI_MODEL`, `GEMINI_TIMEOUT_S`) in `.env`.
 ```bash
 uv run python -m lead_enrichment.cli --domains postman.com --enrich --enrich-output outputs/postman_enriched.json
+```
+
+### Phase 4 (Full Three-Domain Resilient Enrichment Workflow)
+```bash
+uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --enrich --enrich-output outputs/enrichment_results.json
 ```
 
 ## Output Structure (`outputs/crawl_results.json`)

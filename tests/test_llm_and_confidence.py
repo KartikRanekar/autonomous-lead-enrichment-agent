@@ -151,7 +151,7 @@ def test_gemini_extractor_parses_valid_output_and_strips_guessed_linkedin() -> N
         ),
     )
     settings = Settings(gemini_model="gemini-2.5-flash", max_retries=0)
-    extractor = GeminiExtractor(settings, client=_FakeClient([fake_response]))
+    extractor = GeminiExtractor(settings, client=_FakeClient([fake_response, fake_response]))
     res = extractor.extract(_sample_input())
 
     assert res.errors == []
@@ -159,7 +159,7 @@ def test_gemini_extractor_parses_valid_output_and_strips_guessed_linkedin() -> N
     assert res.total_tokens == 200
     assert res.extraction.leadership[0].linkedin_url == "https://www.linkedin.com/in/jane-doe"
     assert res.extraction.leadership[1].linkedin_url is None
-    assert len(res.warnings) == 1
+    assert any("guessed-bob" in w for w in res.warnings)
     assert [c.email for c in res.extraction.contact_points] == ["sales@acme.com"]
 
 
@@ -167,7 +167,7 @@ def test_gemini_extractor_handles_validation_failure() -> None:
     bad_payload = json.dumps({"company_overview": "Only one sentence."})
     fake_response = SimpleNamespace(text=bad_payload, usage_metadata=None)
     settings = Settings(max_retries=0)
-    extractor = GeminiExtractor(settings, client=_FakeClient([fake_response]))
+    extractor = GeminiExtractor(settings, client=_FakeClient([fake_response, fake_response]))
 
     res = extractor.extract(_sample_input())
     assert res.extraction is None

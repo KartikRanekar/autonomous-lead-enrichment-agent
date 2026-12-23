@@ -133,50 +133,69 @@ async def _run_enrich(
     settings: Settings,
     raw_domains: Sequence[str],
     extractor: GeminiExtractor | None = None,
+    crawler: WebsiteCrawler | None = None,
 ) -> EnrichmentRun:
     validation = validate_domains(raw_domains)
-    async with WebsiteCrawler(settings) as crawler:
+    if crawler is not None:
         crawl_results, _ = await crawler.crawl_domains(validation.accepted)
+    else:
+        async with WebsiteCrawler(settings) as owned_crawler:
+            crawl_results, _ = await owned_crawler.crawl_domains(validation.accepted)
 
     llm_extractor = extractor or GeminiExtractor(settings)
     companies: list[CompanyEnrichmentResult] = []
 
     for norm_domain, crawl_result in zip(validation.accepted, crawl_results, strict=True):
-        processed = process_crawled_pages(crawl_result.pages)
-        emails = extract_email_candidates(processed.pages)
+        try:
+            processed = process_crawled_pages(crawl_result.pages)
+            emails = extract_email_candidates(processed.pages)
 
-        extraction_input = ExtractionInput(
-            domain=crawl_result.domain,
-            pages=processed.pages,
-            email_candidates=emails,
-        )
-        llm_result = llm_extractor.extract(extraction_input)
-
-        warnings = list(crawl_result.warnings) + list(llm_result.warnings)
-        errors = list(crawl_result.errors) + list(llm_result.errors)
-        confidence = calculate_confidence_score(
-            extraction=llm_result.extraction,
-            processed_pages=processed.pages,
-            email_candidates=emails,
-        )
-        status = derive_enrichment_status(
-            extraction=llm_result.extraction,
-            crawl_result=crawl_result,
-            errors=llm_result.errors,
-        )
-
-        companies.append(
-            CompanyEnrichmentResult(
-                input_domain=norm_domain.input_domain,
-                canonical_domain=norm_domain.canonical_domain,
-                status=status,
-                extracted_data=llm_result.extraction,
-                data_confidence_score=confidence,
-                crawl_summary=crawl_result,
-                warnings=warnings,
-                errors=errors,
+            extraction_input = ExtractionInput(
+                domain=crawl_result.domain,
+                pages=processed.pages,
+                email_candidates=emails,
             )
-        )
+            llm_result = llm_extractor.extract(extraction_input)
+
+            warnings = list(crawl_result.warnings) + list(llm_result.warnings)
+            errors = list(crawl_result.errors) + list(llm_result.errors)
+            confidence = calculate_confidence_score(
+                extraction=llm_result.extraction,
+                processed_pages=processed.pages,
+                email_candidates=emails,
+                crawl_result=crawl_result,
+            )
+            status = derive_enrichment_status(
+                extraction=llm_result.extraction,
+                crawl_result=crawl_result,
+                errors=llm_result.errors,
+            )
+
+            companies.append(
+                CompanyEnrichmentResult(
+                    input_domain=norm_domain.input_domain,
+                    canonical_domain=norm_domain.canonical_domain,
+                    status=status,
+                    extracted_data=llm_result.extraction,
+                    data_confidence_score=confidence,
+                    crawl_summary=crawl_result,
+                    warnings=warnings,
+                    errors=errors,
+                )
+            )
+        except Exception as exc:
+            companies.append(
+                CompanyEnrichmentResult(
+                    input_domain=norm_domain.input_domain,
+                    canonical_domain=norm_domain.canonical_domain,
+                    status="failed",
+                    extracted_data=None,
+                    data_confidence_score=0.0,
+                    crawl_summary=crawl_result,
+                    warnings=list(crawl_result.warnings),
+                    errors=list(crawl_result.errors) + [f"Unhandled enrichment error: {exc}"],
+                )
+            )
 
     summary = build_execution_summary(
         total=len(raw_domains),

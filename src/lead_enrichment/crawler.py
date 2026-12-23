@@ -29,6 +29,7 @@ from lead_enrichment.discovery import (
     discover_sitemap_urls,
     extract_internal_links,
     fetch_robots_txt,
+    is_same_root_domain,
     is_url_allowed,
     normalize_url,
     rank_candidates,
@@ -44,11 +45,12 @@ from lead_enrichment.schemas import (
 logger = logging.getLogger("lead_enrichment.crawler")
 
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+_NON_FALLBACK_STATUS_CODES = {401, 403, 404, 410}
 
 
 @dataclass(frozen=True)
 class FetchedPage:
-    """Raw navigation outcome returned by the browser fetcher before contract conversion."""
+    """Raw navigation outcome returned by the browser or HTTPX fetcher."""
 
     requested_url: str
     final_url: str | None = None
@@ -56,6 +58,8 @@ class FetchedPage:
     html: str | None = None
     error_message: str | None = None
     duration_seconds: float = 0.0
+    retrieval_method: str = "playwright"
+    retry_after_seconds: float | None = None
 
 
 PageFetcher = Callable[[str], Awaitable[FetchedPage]]
@@ -95,6 +99,38 @@ def _derive_crawl_status(pages_succeeded: int, pages_failed: int) -> EnrichmentS
     return "failed"
 
 
+def _describe_http_error(status_code: int) -> str:
+    if status_code == 403:
+        return "HTTP 403 (Access forbidden)"
+    if status_code == 404:
+        return "HTTP 404 (Page not found)"
+    if status_code == 429:
+        return "HTTP 429 (Rate limited)"
+    if 500 <= status_code <= 599:
+        return f"HTTP {status_code} (Server error)"
+    return f"HTTP {status_code}"
+
+
+def _parse_retry_after(value: str | None, max_seconds: float) -> float | None:
+    if not value:
+        return None
+    stripped = value.strip()
+    try:
+        seconds = float(stripped)
+    except ValueError:
+        return None
+    if seconds < 0:
+        return None
+    return min(seconds, max_seconds)
+
+
+def _should_try_httpx_fallback(fetched: FetchedPage) -> bool:
+    """Return True when Playwright failed for a recoverable reason worth retrying via HTTPX."""
+    if fetched.http_status_code in _NON_FALLBACK_STATUS_CODES:
+        return False
+    return fetched.error_message is not None or not fetched.html
+
+
 def _is_retryable(fetched: FetchedPage) -> bool:
     if fetched.http_status_code in _RETRYABLE_STATUS_CODES:
         return True
@@ -120,7 +156,10 @@ class WebsiteCrawler:
         if self._custom_fetcher is None:
             logger.info("Initializing Playwright Chromium browser.")
             self._playwright = await async_playwright().start()
-            self._browser = await self._playwright.chromium.launch(headless=True)
+            self._browser = await self._playwright.chromium.launch(
+                headless=True,
+                timeout=self._settings.navigation_timeout_ms,
+            )
         return self
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -188,8 +227,12 @@ class WebsiteCrawler:
             final_url = page.url or url
             html = await page.content()
             error_msg: str | None = None
+            retry_after: float | None = None
             if status_code is not None and status_code >= 400:
-                error_msg = f"HTTP {status_code}"
+                error_msg = _describe_http_error(status_code)
+                if status_code in {429, 503}:
+                    raw_retry = response.headers.get("retry-after") if response else None
+                    retry_after = _parse_retry_after(raw_retry, self._settings.max_retry_after_s)
 
             return FetchedPage(
                 requested_url=url,
@@ -198,15 +241,19 @@ class WebsiteCrawler:
                 html=html,
                 error_message=error_msg,
                 duration_seconds=time.perf_counter() - started,
+                retrieval_method="playwright",
+                retry_after_seconds=retry_after,
             )
         except Exception as exc:
+            err_kind = "timeout" if "timeout" in str(exc).lower() else "error"
             return FetchedPage(
                 requested_url=url,
                 final_url=None,
                 http_status_code=None,
                 html=None,
-                error_message=str(exc),
+                error_message=f"Playwright {err_kind}: {exc}",
                 duration_seconds=time.perf_counter() - started,
+                retrieval_method="playwright",
             )
         finally:
             try:
@@ -214,11 +261,128 @@ class WebsiteCrawler:
             except Exception:
                 pass
 
+    async def _fetch_with_httpx(
+        self,
+        http_client: httpx.AsyncClient,
+        domain: str,
+        url: str,
+        robots: RobotsInfo | None,
+    ) -> FetchedPage:
+        """Bounded HTTPX fallback respecting domain boundaries, robots.txt, and Retry-After."""
+        if not is_same_root_domain(url, domain):
+            return FetchedPage(
+                requested_url=url,
+                error_message="HTTPX fallback skipped: URL outside permitted domain.",
+                retrieval_method="httpx",
+            )
+        if not is_url_allowed(robots, url, user_agent=self._settings.user_agent):
+            return FetchedPage(
+                requested_url=url,
+                error_message="HTTPX fallback skipped: disallowed by robots.txt.",
+                retrieval_method="httpx",
+            )
+
+        attempts = self._settings.max_retries + 1
+        last = FetchedPage(
+            requested_url=url,
+            error_message="No HTTPX attempt made.",
+            retrieval_method="httpx",
+        )
+
+        for attempt in range(attempts):
+            started = time.perf_counter()
+            try:
+                response = await http_client.get(url, timeout=self._settings.http_timeout_s)
+                final_url = str(response.url)
+                if not is_same_root_domain(final_url, domain):
+                    return FetchedPage(
+                        requested_url=url,
+                        final_url=final_url,
+                        http_status_code=response.status_code,
+                        error_message="HTTPX fallback redirected outside permitted domain.",
+                        duration_seconds=time.perf_counter() - started,
+                        retrieval_method="httpx",
+                    )
+
+                status_code = response.status_code
+                error_msg = _describe_http_error(status_code) if status_code >= 400 else None
+                retry_after = (
+                    _parse_retry_after(
+                        response.headers.get("retry-after"),
+                        self._settings.max_retry_after_s,
+                    )
+                    if status_code in {429, 503}
+                    else None
+                )
+                last = FetchedPage(
+                    requested_url=url,
+                    final_url=final_url,
+                    http_status_code=status_code,
+                    html=response.text if error_msg is None else None,
+                    error_message=error_msg,
+                    duration_seconds=time.perf_counter() - started,
+                    retrieval_method="httpx",
+                    retry_after_seconds=retry_after,
+                )
+            except httpx.TimeoutException as exc:
+                last = FetchedPage(
+                    requested_url=url,
+                    error_message=f"HTTPX timeout: {exc}",
+                    duration_seconds=time.perf_counter() - started,
+                    retrieval_method="httpx",
+                )
+            except Exception as exc:
+                last = FetchedPage(
+                    requested_url=url,
+                    error_message=f"HTTPX error: {exc}",
+                    duration_seconds=time.perf_counter() - started,
+                    retrieval_method="httpx",
+                )
+
+            if last.error_message is None and last.html:
+                logger.info(
+                    "[%s] HTTPX fallback succeeded for %s -> %s (HTTP %s, %.2fs)",
+                    domain,
+                    url,
+                    last.final_url,
+                    last.http_status_code,
+                    last.duration_seconds,
+                )
+                return last
+
+            if attempt < attempts - 1 and _is_retryable(last):
+                backoff = min(0.5 * (2**attempt), self._settings.max_retry_after_s)
+                delay = (
+                    last.retry_after_seconds
+                    if last.retry_after_seconds is not None
+                    else backoff
+                )
+                logger.warning(
+                    "[%s] HTTPX transient failure for %s (attempt %d/%d, HTTP %s): %s. "
+                    "Retrying in %.1fs",
+                    domain,
+                    url,
+                    attempt + 1,
+                    attempts,
+                    last.http_status_code,
+                    last.error_message,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+                continue
+
+            break
+
+        return last
+
     async def _fetch_with_retries(
         self,
         context: BrowserContext | None,
         domain: str,
         url: str,
+        *,
+        http_client: httpx.AsyncClient | None = None,
+        robots: RobotsInfo | None = None,
     ) -> FetchedPage:
         attempts = self._settings.max_retries + 1
         last_result = FetchedPage(requested_url=url, error_message="No navigation attempt made.")
@@ -229,17 +393,23 @@ class WebsiteCrawler:
 
             if fetched.error_message is None and fetched.html:
                 logger.info(
-                    "[%s] Fetched %s -> %s (HTTP %s, %.2fs)",
+                    "[%s] Fetched %s -> %s (method=%s, HTTP %s, %.2fs)",
                     domain,
                     url,
                     fetched.final_url,
+                    fetched.retrieval_method,
                     fetched.http_status_code,
                     fetched.duration_seconds,
                 )
                 return fetched
 
             if attempt < attempts - 1 and _is_retryable(fetched):
-                delay = 0.5 * (attempt + 1)
+                backoff = min(0.5 * (2**attempt), self._settings.max_retry_after_s)
+                delay = (
+                    fetched.retry_after_seconds
+                    if fetched.retry_after_seconds is not None
+                    else backoff
+                )
                 logger.warning(
                     "[%s] Transient failure for %s (attempt %d/%d, HTTP %s): %s. Retrying in %.1fs",
                     domain,
@@ -254,7 +424,7 @@ class WebsiteCrawler:
                 continue
 
             logger.warning(
-                "[%s] Failed %s (HTTP %s, %.2fs): %s",
+                "[%s] Playwright failed %s (HTTP %s, %.2fs): %s",
                 domain,
                 url,
                 fetched.http_status_code,
@@ -262,6 +432,22 @@ class WebsiteCrawler:
                 fetched.error_message,
             )
             break
+
+        if http_client is not None and _should_try_httpx_fallback(last_result):
+            logger.info("[%s] Attempting HTTPX fallback for %s.", domain, url)
+            fallback = await self._fetch_with_httpx(http_client, domain, url, robots)
+            if fallback.error_message is None and fallback.html:
+                return fallback
+            combined_error = f"{last_result.error_message}; {fallback.error_message}"
+            return FetchedPage(
+                requested_url=url,
+                final_url=fallback.final_url or last_result.final_url,
+                http_status_code=fallback.http_status_code or last_result.http_status_code,
+                html=None,
+                error_message=combined_error,
+                duration_seconds=last_result.duration_seconds + fallback.duration_seconds,
+                retrieval_method=fallback.retrieval_method,
+            )
 
         return last_result
 
@@ -276,6 +462,8 @@ class WebsiteCrawler:
         """Convert a FetchedPage to a validated CrawledPage (no raw HTML)."""
         fetched_at = datetime.now(UTC)
         effective_url = fetched.final_url or fetched.requested_url
+
+        method = "httpx" if fetched.retrieval_method == "httpx" else "playwright"
 
         if fetched.error_message is not None or not fetched.html:
             category = categorize_page(
@@ -292,7 +480,7 @@ class WebsiteCrawler:
                     final_url=fetched.final_url,
                     title="",
                     page_category=category,
-                    retrieval_method="playwright",
+                    retrieval_method=method,
                     status="failed",
                     http_status_code=fetched.http_status_code,
                     clean_text="",
@@ -325,7 +513,7 @@ class WebsiteCrawler:
                 final_url=fetched.final_url,
                 title=title,
                 page_category=category,
-                retrieval_method="playwright",
+                retrieval_method=method,
                 status=status,
                 http_status_code=fetched.http_status_code,
                 clean_text=clean_text,
@@ -362,7 +550,11 @@ class WebsiteCrawler:
         context: BrowserContext | None = None
 
         try:
-            robots: RobotsInfo = await fetch_robots_txt(client, homepage_url)
+            robots: RobotsInfo = await fetch_robots_txt(
+                client,
+                homepage_url,
+                timeout_s=self._settings.http_timeout_s,
+            )
             if robots.error:
                 warnings.append(f"robots.txt unavailable: {robots.error}")
 
@@ -401,7 +593,13 @@ class WebsiteCrawler:
 
             # Step 1: Always crawl homepage first.
             visited_urls.add(homepage_url)
-            home_fetched = await self._fetch_with_retries(context, domain, homepage_url)
+            home_fetched = await self._fetch_with_retries(
+                context,
+                domain,
+                homepage_url,
+                http_client=client,
+                robots=robots,
+            )
             if home_fetched.final_url:
                 normalized_final = normalize_url(home_fetched.final_url)
                 if normalized_final:
@@ -441,6 +639,7 @@ class WebsiteCrawler:
                     canonical_url=homepage_url,
                     root_domain=domain,
                     declared_sitemaps=robots.sitemaps,
+                    timeout_s=self._settings.http_timeout_s,
                 )
                 warnings.extend(sitemap_result.warnings)
                 for sitemap_url in sitemap_result.urls:
@@ -472,7 +671,13 @@ class WebsiteCrawler:
 
                 async def _crawl_one(item: RankedPage) -> tuple[CrawledPage, list[DiscoveredLink]]:
                     async with semaphore:
-                        fetched = await self._fetch_with_retries(context, domain, item.url)
+                        fetched = await self._fetch_with_retries(
+                            context,
+                            domain,
+                            item.url,
+                            http_client=client,
+                            robots=robots,
+                        )
                         if fetched.final_url:
                             norm_final = normalize_url(fetched.final_url)
                             if norm_final:
