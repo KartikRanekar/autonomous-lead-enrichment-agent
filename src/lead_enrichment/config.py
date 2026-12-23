@@ -1,0 +1,49 @@
+"""Application configuration loaded from environment variables and .env."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+
+
+class Settings(BaseSettings):
+    """Runtime settings with safe defaults so Phase 1 runs without API keys."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash"
+
+    tavily_api_key: SecretStr | None = None
+    enable_tavily: bool = False
+    enable_langgraph: bool = False
+
+    max_pages: int = Field(default=10, ge=1, le=100)
+    max_retries: int = Field(default=2, ge=0, le=10)
+    navigation_timeout_ms: int = Field(default=30_000, ge=1_000, le=120_000)
+
+    log_level: str = "INFO"
+    output_dir: Path = Path("outputs")
+
+    @field_validator("log_level")
+    @classmethod
+    def validate_log_level(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        if normalized not in _VALID_LOG_LEVELS:
+            allowed = ", ".join(sorted(_VALID_LOG_LEVELS))
+            raise ValueError(f"Unsupported log level '{value}'. Expected one of: {allowed}.")
+        return normalized
+
+
+def get_settings() -> Settings:
+    """Create and return application settings."""
+    return Settings()
