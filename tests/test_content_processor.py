@@ -44,6 +44,14 @@ def test_consent_and_cookie_banner_detection() -> None:
     )
     assert is_consent_or_cookie_only(cookie_text) is True
 
+    vapi_cookie_text = (
+        "Opens in a new window Opens an external website Opens an external website in a new window "
+        "This website utilizes technologies such as cookies to enable essential site "
+        "functionality, as well as for analytics, personalization, and targeted advertising. "
+        "To learn more, view the following link: Privacy Policy"
+    )
+    assert is_consent_or_cookie_only(vapi_cookie_text) is True
+
     real_text = (
         "Acme builds developer APIs used by engineering teams worldwide to automate testing, "
         "collaborate on specifications, and ship reliable software faster."

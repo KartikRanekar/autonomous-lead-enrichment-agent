@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -158,51 +159,175 @@ def _build_domain_metrics(
     )
 
 
+_EXEC_INCLUDE_RE = re.compile(
+    r"\b(?:founder|co-founder|cofounder|ceo|cto|coo|cfo|ciso|cpo|cro|cmo|cco|cio|cgo|"
+    r"chief\s+\w+|president|vice\s+president|\bvp\b|\bsvp\b|\bevp\b|director|head\s+of|"
+    r"general\s+counsel|architect)\b",
+    re.IGNORECASE,
+)
+_EXEC_EXCLUDE_RE = re.compile(
+    r"\b(?:analyst|intern|coordinator|specialist|associate|board\s+observer|"
+    r"investor|lead\s+series|advisor|fractional)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_key_leadership_role(role: str) -> bool:
+    """Return True if ``role`` represents founder, C-suite, VP, Director, or department head."""
+    cleaned = role.strip()
+    if not cleaned:
+        return False
+    # Exclude obvious non-executive / external roles unless clearly founder or C-suite.
+    lower = cleaned.lower()
+    is_founder_or_csuite = bool(
+        re.search(
+            r"\b(?:founder|co-founder|cofounder|ceo|cto|coo|cfo|ciso|cpo|cro|cmo|cio|"
+            r"chief\s+(?:executive|technology|operating|financial|security|product|revenue|"
+            r"marketing|information|legal))\b",
+            lower,
+        )
+    )
+    if _EXEC_EXCLUDE_RE.search(cleaned) and not is_founder_or_csuite:
+        return False
+    if lower in {"enterprise gtm", "gtm", "sales", "marketing", "engineering"}:
+        return False
+    return bool(_EXEC_INCLUDE_RE.search(cleaned))
+
+
+def _filter_leadership(extraction: LLMExtraction | None) -> LLMExtraction | None:
+    if extraction is None:
+        return None
+    extraction.leadership = [
+        member for member in extraction.leadership if _is_key_leadership_role(member.role)
+    ]
+    return extraction
+
+
+def _cap_icp_segments(extraction: LLMExtraction | None, max_items: int = 6) -> LLMExtraction | None:
+    if extraction is None:
+        return None
+    # Keep distinct descriptions, prioritizing official_website evidence, capped at max_items.
+    seen: set[str] = set()
+    official: list[Any] = []
+    other: list[Any] = []
+    for item in extraction.target_audience:
+        key = " ".join(item.description.strip().lower().split())
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        if any(ev.source_type == "official_website" for ev in item.evidence):
+            official.append(item)
+        else:
+            other.append(item)
+    extraction.target_audience = (official + other)[:max_items]
+    return extraction
+
+
 def _merge_extractions(
     primary: LLMExtraction | None,
     secondary: LLMExtraction | None,
+    official_pages: Sequence[CrawledPage],
+    external_pages: Sequence[CrawledPage],
     combined_emails: Sequence[EmailCandidate],
-) -> LLMExtraction | None:
-    """Merge verified findings from Tavily fallback into primary extraction without duplicates."""
+) -> tuple[LLMExtraction | None, list[str], int, int]:
+    """Merge verified findings from Tavily fallback into primary extraction.
+
+    Preserves official company overview and official ICP segments whenever already
+    supported. Validates all combined evidence and contact points against the full
+    set of retrieved official + external pages so timestamps and provenance stay exact.
+    """
+    if primary is None and secondary is None:
+        return None, [], 0, 0
+
     if primary is None:
-        if secondary is None:
-            return None
+        assert secondary is not None
         merged = secondary.model_copy(deep=True)
-        merged.contact_points = build_contact_points(combined_emails)
-        return merged
-    if secondary is None:
-        primary.contact_points = build_contact_points(combined_emails)
-        return primary
+    else:
+        merged = primary.model_copy(deep=True)
+        if secondary is not None:
+            # Only fill company_overview from external search if official site had none.
+            if not merged.company_overview and secondary.company_overview:
+                merged.company_overview = secondary.company_overview
+                merged.overview_evidence = list(secondary.overview_evidence)
 
-    merged = primary.model_copy(deep=True)
-    if not merged.company_overview and secondary.company_overview:
-        merged.company_overview = secondary.company_overview
-        merged.overview_evidence = list(secondary.overview_evidence)
+            # Never overwrite/bloat good official ICP segments with external directory pages.
+            if not merged.target_audience and secondary.target_audience:
+                merged.target_audience = list(secondary.target_audience)
 
-    existing_icp = {item.description.strip().lower() for item in merged.target_audience}
-    for item in secondary.target_audience:
-        if item.description.strip().lower() not in existing_icp:
-            merged.target_audience.append(item)
-            existing_icp.add(item.description.strip().lower())
+            by_name = {m.name.strip().lower(): m for m in merged.leadership}
+            for candidate in secondary.leadership:
+                if not _is_key_leadership_role(candidate.role):
+                    continue
+                key = candidate.name.strip().lower()
+                if not key:
+                    continue
+                existing = by_name.get(key)
+                if existing is None:
+                    merged.leadership.append(candidate)
+                    by_name[key] = candidate
+                else:
+                    if not existing.linkedin_url and candidate.linkedin_url:
+                        existing.linkedin_url = candidate.linkedin_url
+                        existing.linkedin_evidence = list(candidate.linkedin_evidence)
+                    if not existing.evidence and candidate.evidence:
+                        existing.evidence = list(candidate.evidence)
 
-    by_name = {m.name.strip().lower(): m for m in merged.leadership}
-    for candidate in secondary.leadership:
-        key = candidate.name.strip().lower()
-        if not key:
-            continue
-        existing = by_name.get(key)
-        if existing is None:
-            merged.leadership.append(candidate)
-            by_name[key] = candidate
-        else:
-            if not existing.linkedin_url and candidate.linkedin_url:
-                existing.linkedin_url = candidate.linkedin_url
-                existing.linkedin_evidence = list(candidate.linkedin_evidence)
-            if not existing.evidence and candidate.evidence:
-                existing.evidence = list(candidate.evidence)
+    # Filter leadership & cap ICP cleanly before final provenance validation.
+    merged = _filter_leadership(merged)
+    merged = _cap_icp_segments(merged, max_items=6)
+    assert merged is not None
 
+    # Build contact points from official/combined emails and validate against ALL retrieved pages.
     merged.contact_points = build_contact_points(combined_emails)
-    return merged
+    validated, report = validate_and_enrich_evidence(
+        merged,
+        official_pages,
+        external_pages=external_pages,
+    )
+    # Retain only contact points whose evidence actually passed validation.
+    validated.contact_points = [cp for cp in validated.contact_points if cp.evidence]
+    # Re-tag external source types strictly based on external_pages.
+    ext_urls = {
+        (p.final_url or p.requested_url).rstrip("/").lower() for p in external_pages
+    }
+    if ext_urls:
+        _mark_external_source_type(validated, ext_urls)
+    return validated, report.warnings, report.retained, report.removed + report.linkedin_removed
+
+
+def build_compact_output(run: EnrichmentRun) -> dict[str, Any]:
+    """Produce a concise, assignment-ready JSON dict without raw page clean_text."""
+    companies: list[dict[str, Any]] = []
+    for company in run.companies:
+        ext = company.extracted_data
+        companies.append(
+            {
+                "domain": company.canonical_domain,
+                "status": company.status,
+                "data_confidence_score": company.data_confidence_score,
+                "company_overview": ext.company_overview if ext else None,
+                "overview_evidence": (
+                    [ev.model_dump(mode="json") for ev in ext.overview_evidence] if ext else []
+                ),
+                "target_audience": (
+                    [item.model_dump(mode="json") for item in ext.target_audience] if ext else []
+                ),
+                "contact_points": (
+                    [cp.model_dump(mode="json") for cp in ext.contact_points] if ext else []
+                ),
+                "leadership": (
+                    [m.model_dump(mode="json") for m in ext.leadership] if ext else []
+                ),
+                "warnings": company.warnings,
+            }
+        )
+    return {
+        "schema_version": run.schema_version,
+        "generated_at": run.generated_at.isoformat(),
+        "execution_summary": run.execution_summary.model_dump(mode="json"),
+        "companies": companies,
+        "rejected_domains": [r.model_dump(mode="json") for r in run.rejected_domains],
+    }
 
 
 def _build_execution_summary(
@@ -359,7 +484,7 @@ async def _enrich_domain_deterministic(
                 ext_input = ExtractionInput(
                     domain=domain,
                     pages=external_pages,
-                    email_candidates=combined_emails,
+                    email_candidates=[],
                 )
                 ext_llm_res = extractor.extract(
                     ext_input,
@@ -371,24 +496,29 @@ async def _enrich_domain_deterministic(
                 errors.extend(ext_llm_res.errors)
 
                 if ext_llm_res.extraction is not None:
-                    # Mark external evidence items as external_search distinctly.
-                    ext_urls = {
-                        (p.final_url or p.requested_url).rstrip("/").lower()
-                        for p in external_pages
-                    }
-                    _mark_external_source_type(ext_llm_res.extraction, ext_urls)
-                    extraction = _merge_extractions(
+                    extraction, merge_warnings, retained_n, rejected_n = _merge_extractions(
                         extraction,
                         ext_llm_res.extraction,
+                        processing.pages,
+                        external_pages,
                         combined_emails,
                     )
+                    warnings.extend(merge_warnings)
+                    runtime.evidence_accepted = retained_n
+                    runtime.evidence_rejected = rejected_n
                     runtime.tavily_accepted = len(external_pages)
+
+        if not external_pages and extraction is not None:
+            extraction = _filter_leadership(extraction)
+            extraction = _cap_icp_segments(extraction, max_items=6)
 
         confidence = calculate_confidence_score(
             extraction=extraction,
             processed_pages=[*processing.pages, *external_pages],
             email_candidates=combined_emails,
             crawl_result=crawl_result,
+            warnings=warnings,
+            evidence_rejected=runtime.evidence_rejected,
         )
         status = derive_enrichment_status(
             extraction=extraction,
@@ -593,28 +723,44 @@ def build_langgraph_workflow(
         domain = state["canonical_domain"]
         ext_pages = [CrawledPage.model_validate(p) for p in state.get("external_pages", [])]
         if not ext_pages:
+            raw_primary = state.get("extraction")
+            if raw_primary is not None:
+                primary = LLMExtraction.model_validate(raw_primary)
+                primary = _filter_leadership(primary)
+                primary = _cap_icp_segments(primary, max_items=6)
+                return {
+                    "extraction": primary.model_dump(mode="json") if primary else None,
+                    "node_history": _record(state, "merge_enrichment"),
+                }
             return {"node_history": _record(state, "merge_enrichment")}
 
+        official_pages = [CrawledPage.model_validate(p) for p in state.get("processed_pages", [])]
         emails = [EmailCandidate.model_validate(e) for e in state.get("email_candidates", [])]
         raw_primary = state.get("extraction")
         primary = LLMExtraction.model_validate(raw_primary) if raw_primary else None
 
-        ext_input = ExtractionInput(domain=domain, pages=ext_pages, email_candidates=emails)
+        # Extract only leadership/overview gaps from external pages (no official emails here).
+        ext_input = ExtractionInput(domain=domain, pages=ext_pages, email_candidates=[])
         ext_llm_res = extractor.extract(ext_input, external_pages=ext_pages, tracing=tracing)
         runtime_store[domain].add_llm_result(ext_llm_res)
 
         merged = primary
+        merge_warnings: list[str] = []
         if ext_llm_res.extraction is not None:
-            ext_urls = {
-                (p.final_url or p.requested_url).rstrip("/").lower() for p in ext_pages
-            }
-            _mark_external_source_type(ext_llm_res.extraction, ext_urls)
-            merged = _merge_extractions(primary, ext_llm_res.extraction, emails)
+            merged, merge_warnings, retained_n, rejected_n = _merge_extractions(
+                primary,
+                ext_llm_res.extraction,
+                official_pages,
+                ext_pages,
+                emails,
+            )
+            runtime_store[domain].evidence_accepted = retained_n
+            runtime_store[domain].evidence_rejected = rejected_n
             runtime_store[domain].tavily_accepted = len(ext_pages)
 
         return {
             "extraction": merged.model_dump(mode="json") if merged else None,
-            "warnings": [*state.get("warnings", []), *ext_llm_res.warnings],
+            "warnings": [*state.get("warnings", []), *ext_llm_res.warnings, *merge_warnings],
             "errors": [*state.get("errors", []), *ext_llm_res.errors],
             "node_history": _record(state, "merge_enrichment"),
         }
@@ -626,12 +772,18 @@ def build_langgraph_workflow(
         emails = [EmailCandidate.model_validate(e) for e in state.get("email_candidates", [])]
         raw_ext = state.get("extraction")
         extraction = LLMExtraction.model_validate(raw_ext) if raw_ext else None
+        if not ext_pages and extraction is not None:
+            extraction = _filter_leadership(extraction)
+            extraction = _cap_icp_segments(extraction, max_items=6)
 
+        domain = state["canonical_domain"]
         score = calculate_confidence_score(
             extraction=extraction,
             processed_pages=[*pages, *ext_pages],
             email_candidates=emails,
             crawl_result=crawl_result,
+            warnings=state.get("warnings", []),
+            evidence_rejected=runtime_store[domain].evidence_rejected,
         )
         status = derive_enrichment_status(
             extraction=extraction,
@@ -639,6 +791,7 @@ def build_langgraph_workflow(
             errors=[] if extraction is not None else state.get("errors", []),
         )
         return {
+            "extraction": extraction.model_dump(mode="json") if extraction else None,
             "confidence_score": score,
             "status": status,
             "node_history": _record(state, "calculate_confidence"),

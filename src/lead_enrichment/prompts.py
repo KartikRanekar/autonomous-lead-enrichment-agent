@@ -22,10 +22,17 @@ FIELD REQUIREMENTS:
   primary value it provides, supported strictly by the provided sources.
 - overview_evidence: List of SourceEvidence objects (source_url, excerpt,
   source_type="official_website") directly supporting company_overview.
-- target_audience: List of ICPItem objects identifying supported customer segments (industries,
-  organization types, roles/decision-makers, company sizes ONLY when explicitly stated, and
-  business problems/use cases). Each item MUST include supporting SourceEvidence.
-- leadership: List of TeamMember objects for publicly identifiable people and their roles.
+- target_audience: Return 3 to 6 DISTINCT, consolidated ICPItem objects (NEVER more than 6).
+  Merge overlapping audience descriptions. Focus on actual target buyers, decision-makers, and
+  primary user personas. Do NOT turn each customer story or industry mention into a separate ICP.
+  Prefer official company website evidence; do NOT cite employee LinkedIn profiles or directories.
+  Each item MUST include supporting SourceEvidence.
+- leadership: List of TeamMember objects for KEY company leadership ONLY.
+  Prioritize: founders, co-founders, CEO, CTO, COO, CFO, CISO, other C-suite, VPs, Directors,
+  and clearly identifiable department heads / senior functional leaders.
+  EXCLUDE: ordinary individual contributors, analysts, generic Enterprise GTM roles without clear
+  seniority/leadership title, investors, board observers, and ordinary advisors unless the source
+  explicitly identifies them as formal key governance leadership.
   Include linkedin_url ONLY if that exact URL appears in preserved_links or source text.
   Never construct or guess LinkedIn URLs. Include supporting SourceEvidence (and linkedin_evidence
   when linkedin_url is present).

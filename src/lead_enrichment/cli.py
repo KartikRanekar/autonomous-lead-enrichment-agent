@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from lead_enrichment.crawler import CrawlRunOutput, WebsiteCrawler
 from lead_enrichment.domain import validate_domains
 from lead_enrichment.llm_extractor import GeminiExtractor
 from lead_enrichment.logging_config import configure_logging
-from lead_enrichment.pipeline import run_enrichment_pipeline
+from lead_enrichment.pipeline import build_compact_output, run_enrichment_pipeline
 from lead_enrichment.schemas import (
     CompanyEnrichmentResult,
     EnrichmentRun,
@@ -65,7 +66,16 @@ def build_parser(
         "--enrich-output",
         type=Path,
         default=default_enrich_output,
-        help=f"Path to write Phase 3 enriched JSON output (default: {default_enrich_output}).",
+        help=(
+            f"Path to write Phase 3+ detailed enriched JSON output "
+            f"(default: {default_enrich_output})."
+        ),
+    )
+    parser.add_argument(
+        "--compact-output",
+        type=Path,
+        default=None,
+        help="Optional path to write compact final JSON without raw page clean_text.",
     )
     return parser
 
@@ -159,6 +169,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         output_path.write_text(run.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
         logger.info("Wrote enrichment results to %s", output_path)
+        if args.compact_output is not None:
+            compact_path: Path = args.compact_output
+            compact_path.parent.mkdir(parents=True, exist_ok=True)
+            compact_path.write_text(
+                json.dumps(build_compact_output(run), indent=2) + "\n",
+                encoding="utf-8",
+            )
+            logger.info("Wrote compact final output to %s", compact_path)
+            print(f"Compact output written to: {compact_path}")
         print(f"Enriched domains ({len(run.companies)}):")
         for company in run.companies:
             print(

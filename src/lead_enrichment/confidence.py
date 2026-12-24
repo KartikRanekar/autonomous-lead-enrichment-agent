@@ -58,6 +58,9 @@ def calculate_confidence_score(
     processed_pages: Sequence[CrawledPage],
     email_candidates: Sequence[EmailCandidate],
     crawl_result: CrawlResult | None = None,
+    *,
+    warnings: Sequence[str] = (),
+    evidence_rejected: int = 0,
 ) -> float:
     """Compute a heuristic confidence score in [0.0, 1.0] from verified evidence.
 
@@ -65,8 +68,12 @@ def calculate_confidence_score(
       - 0.20: Source coverage & diversity across high-value page categories
       - 0.25: Company overview backed by verified source evidence
       - 0.20: Target audience / ICP items backed by verified source evidence
-      - 0.20: Leadership records backed by evidence (+ LinkedIn provenance bonus)
+      - 0.20: Leadership records backed by evidence (+ official/LinkedIn provenance)
       - 0.15: Deterministically extracted public contact email coverage
+
+    Penalties are applied for rejected evidence and unresolved material warnings,
+    so a 1.0 score requires complete, verified, official-backed results with zero
+    evidence validation issues.
     """
     if extraction is None:
         return 0.0
@@ -95,7 +102,10 @@ def calculate_confidence_score(
     if extraction.company_overview:
         overview_score += 0.10
         if _has_verified_evidence(extraction.overview_evidence, page_texts):
-            overview_score += 0.15
+            has_official_overview = any(
+                ev.source_type == "official_website" for ev in extraction.overview_evidence
+            )
+            overview_score += 0.15 if has_official_overview else 0.11
 
     # 3. ICP coverage + verified evidence (0.20)
     verified_icp = sum(
@@ -105,7 +115,7 @@ def calculate_confidence_score(
     )
     icp_score = 0.20 * min(verified_icp / 3.0, 1.0)
 
-    # 4. Leadership + LinkedIn provenance (0.20)
+    # 4. Leadership + official/external provenance + LinkedIn verification (0.20)
     verified_leaders = sum(
         1
         for member in extraction.leadership
@@ -113,20 +123,38 @@ def calculate_confidence_score(
         and member.role.strip()
         and _has_verified_evidence(member.evidence, page_texts)
     )
+    official_leaders = sum(
+        1
+        for member in extraction.leadership
+        if any(ev.source_type == "official_website" for ev in member.evidence)
+    )
     verified_linkedin = sum(
         1
         for member in extraction.leadership
         if member.linkedin_url and _has_verified_evidence(member.linkedin_evidence, page_texts)
     )
     leadership_ratio = min(verified_leaders / 2.0, 1.0)
-    linkedin_bonus = 0.20 if verified_linkedin > 0 else 0.0
-    leadership_score = 0.20 * min(0.80 * leadership_ratio + linkedin_bonus, 1.0)
+    provenance_factor = 1.0 if official_leaders >= 2 else (0.90 if official_leaders == 1 else 0.80)
+    linkedin_bonus = 0.20 if verified_linkedin >= 2 else (0.12 if verified_linkedin == 1 else 0.0)
+    leadership_score = 0.20 * min(0.80 * leadership_ratio * provenance_factor + linkedin_bonus, 1.0)
 
     # 5. Public contact email coverage (0.15)
     contact_count = max(len(email_candidates), len(extraction.contact_points))
     contact_score = 0.15 * min(contact_count / 2.0, 1.0)
 
-    total = source_score + overview_score + icp_score + leadership_score + contact_score
+    # Penalties for rejected evidence and unresolved warnings
+    rejected_penalty = min(evidence_rejected * 0.025, 0.15)
+    warning_penalty = min(len(warnings) * 0.01, 0.05)
+
+    total = (
+        source_score
+        + overview_score
+        + icp_score
+        + leadership_score
+        + contact_score
+        - rejected_penalty
+        - warning_penalty
+    )
     return round(min(max(total, 0.0), 1.0), 3)
 
 

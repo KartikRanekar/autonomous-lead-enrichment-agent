@@ -21,11 +21,19 @@ _CONSENT_PHRASES = (
     "cookie settings",
     "we use cookies",
     "this website uses cookies",
+    "this website utilizes technologies such as cookies",
+    "utilizes technologies such as cookies",
+    "essential site functionality",
+    "targeted advertising",
     "by clicking accept",
     "privacy preference center",
+    "your privacy choices",
+    "manage preferences",
     "reject all cookies",
     "consent to cookies",
     "necessary cookies only",
+    "cookie policy",
+    "opens an external website in a new window",
 )
 
 _CATEGORY_PRIORITY: dict[str, int] = {

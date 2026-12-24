@@ -553,3 +553,45 @@ def test_assess_missing_information_returns_false_when_sufficient() -> None:
     assessment: MissingInfoAssessment = assess_missing_information(extraction, emails)
     assert assessment.needs_fallback is False
     assert assessment.reasons == []
+
+
+def test_leadership_filter_and_compact_output_and_email_timestamps() -> None:
+    from lead_enrichment.pipeline import _cap_icp_segments, _filter_leadership, build_compact_output
+    from lead_enrichment.schemas import CompanyEnrichmentResult, EnrichmentRun, ExecutionSummary
+
+    ext = LLMExtraction(
+        company_overview="Acme builds cloud APIs. Teams ship faster.",
+        target_audience=[
+            ICPItem(description=f"Segment {i}") for i in range(9)
+        ],
+        leadership=[
+            TeamMember(name="A", role="CEO & Co-Founder"),
+            TeamMember(name="B", role="Strategic Finance Analyst"),
+            TeamMember(name="C", role="Investor and Board Member"),
+            TeamMember(name="D", role="Board Observer"),
+            TeamMember(name="E", role="Enterprise GTM"),
+            TeamMember(name="F", role="Head of Engineering"),
+        ],
+    )
+    _filter_leadership(ext)
+    _cap_icp_segments(ext, max_items=6)
+    assert [m.name for m in ext.leadership] == ["A", "F"]
+    assert len(ext.target_audience) == 6
+
+    run = EnrichmentRun(
+        execution_summary=ExecutionSummary(total=1, accepted=1, rejected=0, success=1),
+        companies=[
+            CompanyEnrichmentResult(
+                input_domain="acme.com",
+                canonical_domain="acme.com",
+                status="success",
+                extracted_data=ext,
+                data_confidence_score=0.85,
+            )
+        ],
+    )
+    compact = build_compact_output(run)
+    assert "clean_text" not in json.dumps(compact)
+    assert compact["companies"][0]["domain"] == "acme.com"
+    assert len(compact["companies"][0]["leadership"]) == 2
+    assert len(compact["companies"][0]["target_audience"]) == 6
