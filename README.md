@@ -1,167 +1,299 @@
 # Autonomous Lead Enrichment Agent
 
-## Objective
+An evidence-backed company research pipeline that accepts company domains, discovers and crawls relevant webpages, extracts structured business information with Gemini, validates claims against retrieved sources, and writes JSON results.
 
-Autonomous Lead Enrichment Agent is a Python pipeline designed to validate company domains, discover and crawl relevant official company webpages, extract evidence-backed business intelligence, and emit deterministic, schema-validated JSON output.
+The project is designed as a reliable, bounded enrichment workflow rather than an unrestricted autonomous scraper. Official company pages are the primary source. Tavily is used only as a conditional fallback for information that remains missing.
 
-## Current Scope
+## What it extracts
 
-### Implemented in Phase 1 (Foundation)
-- `src`-layout Python 3.11+ package (`lead_enrichment`) managed with `uv` and locked via `uv.lock`.
-- Offline domain parsing, normalization, IDNA encoding check, syntax/safety validation, and deduplication (`domain.py`).
-- Strongly typed Pydantic v2 models defining the end-to-end data contract (`schemas.py`).
-- Environment-based configuration via `pydantic-settings` and `.env.example` (`config.py`), runnable with no API keys.
-- Standard Python console + file logging (`logs/app.log`) without duplicate handlers or secret exposure (`logging_config.py`).
-- Initial `argparse` CLI generating pretty-printed JSON with `not_started` records (`cli.py`).
+For each company, the pipeline produces:
 
-### Implemented in Phase 2 (Website Discovery & Browser Automation)
-- Asynchronous Playwright Chromium crawler (`crawler.py`) reusing a single browser instance across domains with isolated per-domain contexts, timeouts, bounded retries, conservative concurrency, and safe shutdown.
-- Website discovery engine (`discovery.py`) covering:
-  - Homepage retrieval and internal anchor link extraction.
-  - `robots.txt` fetching, parsing, rule enforcement, and declared sitemap discovery.
-  - Sitemap and sitemap index XML parsing with `/sitemap.xml` fallback and malformed/error handling.
-  - Deterministic page categorization (`homepage`, `about`, `team`, `contact`, `product`, `pricing`, `customers`, `other`) and relevance ranking.
-  - Exclusion of auth/login/signup/cart/legal/download pages, noisy subdomains, and external domains.
-- HTML-to-clean-text extraction (`content_extractor.py`) using Trafilatura as primary extractor with BeautifulSoup fallback; raw HTML is never stored in Pydantic models.
-- Explicit `--crawl` CLI flag emitting `CrawlRunOutput` JSON with validated `CrawlResult` and `CrawledPage` objects and run-level metrics.
-- `build_extraction_input()` helper bridging `CrawlResult` to Phase 1's `ExtractionInput` contract.
+- **Company overview:** a concise two-sentence description.
+- **Target audience / ICP:** approximately 3–6 distinct audience segments, supported by evidence.
+- **Contact points:** public email addresses found on retrieved pages or preserved `mailto:` links.
+- **Leadership / team:** names and roles for relevant senior leaders, with exact LinkedIn profile URLs when they can be verified. Unverified URLs are left `null` rather than guessed.
+- **Data confidence score:** a deterministic score from `0.0` to `1.0`, calculated from evidence quality, completeness, and crawl/validation reliability. It is a heuristic score, not a statistically calibrated probability.
 
-### Implemented in Phase 3 (Content Processing & Gemini LLM Integration)
-- Hyperlink preservation (`PreservedLink` on `CrawledPage`, backward-compatible) capturing LinkedIn profile/company URLs, `mailto:` links, and relevant contact links before raw HTML is discarded.
-- Content processing pipeline (`content_processor.py`): whitespace normalization, repeated nav/footer boilerplate stripping, cookie/consent-only & low-information filtering, and duplicate/near-duplicate detection.
-- Deterministic email extraction (`email_extractor.py`): regex + validation across `mailto:` links, page titles, and clean text, with placeholder filtering, deduplication, and deterministic categorization (`sales`, `support`, `press`, `general`, etc.).
-- Prompt safety & grounding (`prompts.py`): untrusted-data delimiting with prompt-injection resistance, two-sentence overview rule, and strict evidence/no-hallucination instructions.
-- Official `google-genai` integration (`llm_extractor.py`): structured Pydantic `LLMExtraction` output, bounded transient retries, token/duration logging, post-validation LinkedIn URL provenance check, and deterministic `contact_points` merge.
-- Deterministic heuristic confidence scoring (`confidence.py`): rule-based `[0.0, 1.0]` score (not a calibrated probability) based on source coverage, verified evidence, ICP, leadership/LinkedIn provenance, and public contact coverage.
-- Explicit `--enrich` / `--enrich-output` CLI mode emitting Phase 1 `EnrichmentRun` JSON.
+Each extracted claim includes source evidence and retrieval timestamps where available.
 
-### Implemented in Phase 4 (Resilience & Validation)
-- Configurable timeouts across Playwright launch/navigation (`NAVIGATION_TIMEOUT_MS`), HTTPX requests (`HTTP_TIMEOUT_S`), and Gemini API calls (`GEMINI_TIMEOUT_S`).
-- Bounded exponential backoff retries for transient failures (timeouts, 429, 5xx) with `Retry-After` support capped by `MAX_RETRY_AFTER_S`; non-retryable failures (`401`, `403`, `404`, invalid domains, auth errors) fail fast.
-- Recoverable **HTTPX fallback** when Playwright fails due to timeouts, network errors, empty HTML, or 429/5xx — respecting domain boundaries and `robots.txt`, feeding HTML through the same extractor pipeline, and recording `retrieval_method: "httpx"`.
-- One bounded **LLM validation recovery retry** when Gemini returns malformed JSON or Pydantic-invalid output, passing validation error details back to the model without fabricating fields.
-- Reusable **evidence validator** (`evidence_validator.py`): checks `http`/`https` schemes, confirms every `source_url` was retrieved, verifies excerpt support against page content, verifies LinkedIn URLs against preserved HTML links, and populates `SourceEvidence.retrieved_at` from `CrawledPage.fetched_at`.
-- Hardened deterministic confidence scorer (`confidence.py`) accounting for excerpt support and crawl completeness.
-- Per-domain failure isolation across both crawling and enrichment so one failing domain never aborts the rest of the run.
+## Key capabilities
 
-### Implemented in Phase 5 (Integration, LangGraph, LangSmith & Tavily)
-- Unified enrichment workflow (`pipeline.py`) connecting domain validation → crawling → content processing → deterministic email extraction → Gemini structured extraction → evidence validation → conditional Tavily fallback → merge → confidence scoring → JSON serialization.
-- Optional **LangGraph** `StateGraph` orchestration (`ENABLE_LANGGRAPH`) calling existing project modules with zero logic duplication and a conditional edge to Tavily only when meaningful information is missing (e.g. missing leadership, missing LinkedIn URLs, missing contact email, or missing overview).
-- Mandatory **deterministic fallback**: if LangGraph compilation or execution fails, already completed domain results are preserved and remaining domains finish via the deterministic runner.
-- Optional **LangSmith** tracing (`ENABLE_LANGSMITH` / `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT`) with explicit spans around `google-genai` calls and Tavily fallback; gracefully disables tracing on auth/permission/network errors.
-- Conditional **Tavily** fallback (`tavily_fallback.py`, `ENABLE_TAVILY_FALLBACK` / `ENABLE_TAVILY`) using `tavily-python` with targeted domain-scoped queries, bounded searches/results, snippet-only rejection, external provenance (`source_type="external_search"`), and `retrieved_at` timestamps.
-- Backward-compatible per-domain `DomainMetrics` and aggregate `RunMetrics` (`schemas.py`) including exact Gemini `TokenUsage` from SDK metadata (never invented when unavailable).
+- Domain normalization, validation, deduplication, and safety checks.
+- Website discovery through homepage links, `robots.txt`, sitemaps, and relevant internal pages.
+- Asynchronous Playwright/Chromium crawling with bounded page counts, depth, concurrency, timeouts, retries, and an HTTPX fallback.
+- Content normalization, boilerplate removal, duplicate detection, and consent-only/low-information page filtering.
+- Deterministic public-email extraction and categorization.
+- Gemini structured extraction with Pydantic validation, bounded retries, evidence grounding, and token usage capture from the Google GenAI SDK.
+- Evidence validation for source URLs, excerpts, retrieval timestamps, and LinkedIn links.
+- Optional LangGraph orchestration with a deterministic fallback if graph setup or execution fails.
+- Optional conditional Tavily search for meaningful information gaps. Search snippets alone are not accepted as evidence.
+- Optional LangSmith tracing for workflow and Gemini LLM runs. Gemini token usage is attached to individual LLM runs; LangSmith calculates estimated cost when it can match the model to a pricing entry.
+- Per-domain and run-level execution metrics, including crawl statistics, token usage, retries, and durations.
+- Interactive CLI mode and backward-compatible command-line domain input.
 
-### Planned for Future Phases (Not Yet Implemented)
-- Frontend/dashboard, database/CRM persistence, or multi-agent architectures (intentionally out of scope).
+## Architecture
 
-## Architecture & Module Responsibilities
+The enrichment flow is:
+
+```text
+Domain input
+    ↓
+Domain validation and normalization
+    ↓
+Website discovery and crawling
+    ↓
+Content processing and filtering
+    ↓
+Deterministic email extraction
+    ↓
+Gemini structured extraction
+    ↓
+Evidence and LinkedIn validation
+    ↓
+Conditional Tavily fallback (only for meaningful gaps)
+    ↓
+Merge, confidence scoring, and metrics
+    ↓
+JSON output
+```
+
+LangGraph can orchestrate the workflow when enabled. If LangGraph cannot initialize or execute, the pipeline falls back to the deterministic runner and preserves completed domain results. LangSmith tracing is optional and must not prevent enrichment from completing. Tavily is also optional and is called only when the configured gap assessment identifies missing information.
+
+### Main modules
 
 ```text
 src/lead_enrichment/
-├── __init__.py           # Public package exports
-├── domain.py             # Offline domain validation, normalization, and deduplication
-├── schemas.py            # Pydantic v2 models and crawler-to-extractor data contracts
-├── config.py             # pydantic-settings configuration with safe defaults
-├── logging_config.py     # Console + file logging setup (logs/app.log)
-├── content_extractor.py  # Trafilatura + BeautifulSoup clean-text & title extraction
-├── discovery.py          # robots.txt, sitemaps, internal links, categorization, ranking
-├── crawler.py            # Async Playwright browser engine, retries, bounded crawl
-└── cli.py                # argparse CLI supporting Phase 1 and Phase 2 (--crawl)
-tests/
-├── test_domain.py             # Domain validation, normalization, and rejection tests
-├── test_schemas.py            # Schema validation, contract enforcement, and CLI run tests
-├── test_content_extractor.py  # Title, meta, and clean-text extraction tests
-├── test_discovery.py          # robots.txt, sitemap, link filtering, categorization, ranking tests
-└── test_crawler.py            # Mocked crawler integration and failure-isolation tests
+├── config.py                 # Environment-based settings and feature flags
+├── domain.py                 # Domain validation, normalization, and deduplication
+├── schemas.py                # Pydantic data contracts and output models
+├── logging_config.py         # Console/file logging; console logs use stderr
+├── discovery.py              # robots.txt, sitemap, and internal-link discovery
+├── content_extractor.py      # HTML title and clean-text extraction
+├── crawler.py                # Playwright crawler, retries, and HTTPX fallback
+├── content_processor.py      # Normalization, filtering, and deduplication
+├── email_extractor.py        # Deterministic email extraction and categorization
+├── prompts.py                # Structured extraction prompts and grounding rules
+├── llm_extractor.py          # Gemini extraction, retries, and token accounting
+├── evidence_validator.py     # Claim, source, excerpt, and LinkedIn validation
+├── tavily_fallback.py        # Conditional external search fallback
+├── tracing.py                # Optional LangSmith tracing and usage metadata
+├── confidence.py              # Weighted deterministic confidence scoring
+├── pipeline.py                # LangGraph and deterministic orchestration
+└── cli.py                     # Interactive and argument-based CLI
+
+tests/                        # Mocked unit and integration tests
+outputs/                      # Generated JSON artifacts
+logs/                         # Application log file
 ```
 
-## Installation & Playwright Setup
+## Requirements
 
-Requires Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
+- Python **3.11 or newer** (use the Python version required by `pyproject.toml` if it is more restrictive).
+- [`uv`](https://docs.astral.sh/uv/) for dependency and environment management.
+- Internet access for crawling company websites and calling configured APIs.
+- A Gemini API key for full LLM enrichment.
+- Chromium installed through Playwright for browser crawling.
+
+## Local setup
+
+Run the following from the repository root.
+
+### 1. Install dependencies
 
 ```bash
 uv sync
 uv run playwright install chromium
 ```
 
-## Environment Configuration
+On Windows PowerShell, the same commands work in the project directory.
 
-Copy `.env.example` to `.env` if you want to customize runtime settings (no API keys required in Phases 1–2):
+### 2. Create the environment file
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | unset | Future Gemini API key (unused in Phases 1–2) |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Future Gemini model name |
-| `TAVILY_API_KEY` | unset | Future Tavily API key (unused in Phases 1–2) |
-| `ENABLE_TAVILY` | `false` | Legacy alias for `ENABLE_TAVILY_FALLBACK` |
-| `ENABLE_TAVILY_FALLBACK` | unset (uses `ENABLE_TAVILY`) | Enable conditional Tavily search fallback |
-| `TAVILY_MAX_SEARCHES` | `3` | Max Tavily search queries per domain |
-| `TAVILY_MAX_RESULTS` | `4` | Max Tavily results per query |
-| `TAVILY_TIMEOUT_S` | `20` | Timeout in seconds for Tavily requests |
-| `ENABLE_LANGGRAPH` | `false` | Enable LangGraph `StateGraph` orchestration (falls back deterministically on error) |
-| `ENABLE_LANGSMITH` | unset (uses `LANGSMITH_TRACING`) | Enable LangSmith tracing |
-| `LANGSMITH_TRACING` | `false` | Standard LangSmith tracing flag |
-| `LANGSMITH_API_KEY` | unset | LangSmith API key (optional) |
-| `LANGSMITH_PROJECT` | `autonomous-lead-enrichment-agent` | LangSmith project name |
-| `LANGSMITH_ENDPOINT` | `https://api.smith.langchain.com` | LangSmith API endpoint |
-| `MAX_PAGES` | `10` | Maximum pages crawled per domain |
-| `MAX_CRAWL_DEPTH` | `2` | Maximum discovery link depth from homepage |
-| `MAX_RETRIES` | `2` | Bounded retries for transient failures (timeouts, 429, 5xx) |
-| `MAX_CONCURRENT_PAGES` | `2` | Per-domain concurrent browser page limit |
-| `NAVIGATION_TIMEOUT_MS` | `30000` | Playwright navigation timeout in milliseconds |
-| `HTTP_TIMEOUT_S` | `15` | Timeout in seconds for HTTPX robots/sitemap/fallback requests |
-| `MAX_RETRY_AFTER_S` | `10` | Maximum sleep cap in seconds for `Retry-After` / backoff |
-| `GEMINI_TIMEOUT_S` | `60` | Timeout in seconds for Gemini API requests |
-| `USER_AGENT` | `Mozilla/5.0 (compatible; LeadEnrichmentBot/0.2; ...)` | HTTP and browser User-Agent string |
-| `LOG_LEVEL` | `INFO` | Logging verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`) |
-| `OUTPUT_DIR` | `outputs` | Default directory for generated JSON artifacts |
+Copy the example environment file:
 
-## Usage
+**Windows PowerShell**
 
-### Phase 1 (Domain Validation Only)
-```bash
-uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --output outputs/initial_output.json
+```powershell
+Copy-Item .env.example .env
 ```
 
-### Phase 2 (Discovery & Browser Crawling)
+**macOS / Linux**
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` in your editor and add the credentials you intend to use. Do not paste API keys into source files or commit `.env` to GitHub. The real `.env` file should be ignored by `.gitignore`; commit `.env.example` with placeholder values only.
+
+### 3. Configure API keys and optional services
+
+The full enrichment pipeline requires Gemini. Tavily and LangSmith are optional integrations.
+
+Example `.env` configuration:
+
+```dotenv
+# Required for LLM enrichment
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=your_configured_gemini_model
+
+# LangGraph orchestration
+ENABLE_LANGGRAPH=true
+
+# Optional Tavily fallback
+ENABLE_TAVILY_FALLBACK=true
+TAVILY_API_KEY=your_tavily_api_key
+TAVILY_MAX_SEARCHES=3
+TAVILY_MAX_RESULTS=4
+TAVILY_TIMEOUT_S=20
+
+# Optional LangSmith tracing
+ENABLE_LANGSMITH=true
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=your_langsmith_api_key
+LANGSMITH_PROJECT=autonomous-lead-enrichment-agent
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
+
+# Optional runtime settings
+LOG_LEVEL=INFO
+OUTPUT_DIR=outputs
+```
+
+Replace the placeholders with your own credentials and the Gemini model identifier available to your account. Do not commit the populated `.env` file.
+
+#### Environment variable reference
+
+| Variable | Required? | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | Yes for enrichment | Authenticates Gemini requests. |
+| `GEMINI_MODEL` | Yes for enrichment configuration | Gemini model identifier used for extraction and LangSmith model attribution. |
+| `GEMINI_TIMEOUT_S` | Optional | Gemini request timeout. |
+| `ENABLE_LANGGRAPH` | Optional | Enables LangGraph orchestration. The deterministic fallback remains available. |
+| `ENABLE_TAVILY_FALLBACK` | Optional | Enables conditional Tavily searches when material information gaps are detected. |
+| `ENABLE_TAVILY` | Legacy alias | Retained for compatibility where supported by the configuration. Prefer `ENABLE_TAVILY_FALLBACK`. |
+| `TAVILY_API_KEY` | Only when Tavily is enabled | Authenticates Tavily search requests. |
+| `TAVILY_MAX_SEARCHES` | Optional | Maximum Tavily queries per domain. |
+| `TAVILY_MAX_RESULTS` | Optional | Maximum results per Tavily query. |
+| `TAVILY_TIMEOUT_S` | Optional | Tavily request timeout. |
+| `ENABLE_LANGSMITH` | Optional | Enables project-level LangSmith tracing. |
+| `LANGSMITH_TRACING` | Optional | Standard LangSmith tracing switch. |
+| `LANGSMITH_API_KEY` | Only when LangSmith is enabled | Authenticates LangSmith tracing. |
+| `LANGSMITH_PROJECT` | Optional | LangSmith project name for traces. |
+| `LANGSMITH_ENDPOINT` | Optional | LangSmith API endpoint; use the endpoint configured for your workspace. |
+| `MAX_PAGES` | Optional | Maximum pages attempted per domain. |
+| `MAX_CRAWL_DEPTH` | Optional | Maximum discovery depth from the homepage. |
+| `MAX_RETRIES` | Optional | Bounded retries for transient failures. |
+| `MAX_CONCURRENT_PAGES` | Optional | Maximum concurrent page operations per domain. |
+| `NAVIGATION_TIMEOUT_MS` | Optional | Playwright navigation timeout in milliseconds. |
+| `HTTP_TIMEOUT_S` | Optional | HTTPX timeout for robots, sitemap, and fallback requests. |
+| `MAX_RETRY_AFTER_S` | Optional | Maximum wait applied to retry/backoff handling. |
+| `USER_AGENT` | Optional | HTTP/browser User-Agent string. |
+| `LOG_LEVEL` | Optional | Logging verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`). |
+| `OUTPUT_DIR` | Optional | Default output directory. |
+
+The checked-in `.env.example` is the source of truth for the current defaults. You only need to override settings that differ from your intended run. Optional integrations can be disabled; missing optional credentials should not prevent the core enrichment workflow from running.
+
+## Run the project
+
+### Recommended: interactive mode
+
+The interactive mode displays the project banner and prompts for one or more domains. The following command also saves the assignment-ready JSON to `outputs/test_output.json` and the detailed diagnostic run to `outputs/test_run_diagnostics.json`:
+
+```bash
+uv run python -m lead_enrichment.cli --enrich --enrich-output outputs/test_run_diagnostics.json --compact-output outputs/test_output.json
+```
+
+When prompted, enter domains separated by commas or spaces, for example:
+
+```text
+postman.com, supabase.com, vapi.ai
+```
+
+The final JSON is printed in the terminal. The compact, assignment-ready result is saved to `outputs/test_output.json`; detailed crawl and execution diagnostics are saved separately to `outputs/test_run_diagnostics.json`.
+
+### Non-interactive mode
+
+To pass domains directly, retain the existing `--domains` interface:
+
+```bash
+uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --enrich --enrich-output outputs/enrichment_results.json --compact-output outputs/test_output.json
+```
+
+### Crawl-only mode
+
+To run website discovery and crawling without LLM enrichment:
+
 ```bash
 uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --crawl --crawl-output outputs/crawl_results.json
 ```
 
-### Phase 3 (Single-Domain Enrichment with Gemini)
-Requires `GEMINI_API_KEY` (and optional `GEMINI_MODEL`, `GEMINI_TIMEOUT_S`) in `.env`.
+### Single-domain enrichment
+
 ```bash
 uv run python -m lead_enrichment.cli --domains postman.com --enrich --enrich-output outputs/postman_enriched.json
 ```
 
-### Phase 4 (Full Three-Domain Resilient Enrichment Workflow)
-```bash
-uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --enrich --enrich-output outputs/enrichment_results.json
-```
+## Output files
 
-### Phase 5 (Unified Workflow with Optional LangGraph, LangSmith & Tavily)
-```bash
-uv run python -m lead_enrichment.cli --domains postman.com supabase.com vapi.ai --enrich --enrich-output outputs/enrichment_results_phase5.json
-```
+The CLI supports detailed run output and compact assignment-ready output.
 
-## Output Structure (`outputs/crawl_results.json`)
+| File | Contents |
+|---|---|
+| `outputs/test_output.json` | Compact final JSON containing the required company fields and supporting evidence. This is the recommended file to share for the assignment. |
+| `outputs/test_run_diagnostics.json` | Detailed run data, including crawl summaries, execution metrics, token usage, confidence breakdowns, and diagnostic information. |
+| `outputs/crawl_results.json` | Crawl-only output when `--crawl` is used. |
 
-- `schema_version`: Output schema version (`"1.0.0"`)
-- `generated_at`: UTC timestamp
-- `metrics`: `total_domains_processed`, `total_pages_discovered`, `total_pages_attempted`, `successful_pages`, `failed_pages`, `total_duration_seconds`
-- `results`: List of Phase 1-compatible `CrawlResult` objects, each containing `domain`, `status`, `pages` (`CrawledPage` without raw HTML), `pages_discovered`, `pages_succeeded`, `pages_failed`, `warnings`, and `errors`.
+The compact JSON includes a schema version, generation timestamp, execution summary, and a `companies` array. Each company record contains its domain, status, confidence score, two-sentence overview and evidence, ICP segments, public contact points, leadership records, and material warnings.
 
-## Testing & Linting
+The detailed diagnostics retain operational information that is intentionally omitted from the compact assignment output. Do not edit the generated JSON manually when evaluating pipeline output.
+
+## Token usage, cost, and tracing
+
+Gemini token counts are read from the Google GenAI SDK's returned usage metadata; they are not estimated from prompt or response character lengths. Each actual Gemini invocation is represented as an LLM child run in LangSmith, with provider/model identity and normalized usage metadata. Retry attempts are tracked as separate calls when they actually invoke the model.
+
+LangSmith can calculate an **estimated model cost** when its pricing catalog recognizes the configured model. If token counts are present but cost is missing, check the exact `GEMINI_MODEL` / resolved model name and the model's pricing entry in LangSmith. A calculated LangSmith cost is an estimate based on model pricing, not a copy of the provider's invoice.
+
+Local token and execution metrics are maintained separately from LangSmith, so a tracing outage should not stop enrichment.
+
+## Confidence score
+
+The confidence score is a deterministic weighted heuristic built from seven dimensions:
+
+| Dimension | Weight |
+|---|---:|
+| Company overview quality and evidence | 20% |
+| ICP relevance, distinctness, and evidence | 20% |
+| Public email validity and provenance | 15% |
+| Leadership name and role verification | 20% |
+| LinkedIn URL verification, where discoverable | 10% |
+| Evidence source quality | 10% |
+| Crawl and validation reliability | 5% |
+
+The diagnostic output includes the component breakdown used to calculate the score. A score of `1.0` is possible when all applicable dimensions achieve full marks; the scorer does not force every company below `1.0`. Scores should be interpreted as relative, rule-based quality indicators rather than calibrated probabilities.
+
+## Tests and linting
+
+Run the test suite and style checks:
 
 ```bash
 uv run pytest
 uv run ruff check .
 ```
 
-All unit and integration tests mock browser and network calls and do not depend on live websites.
+The automated tests mock network and API interactions where appropriate. They verify domain validation, crawling behavior, extraction contracts, evidence validation, retries and fallback paths, LangGraph orchestration, LangSmith resilience and usage mapping, confidence scoring, and interactive/non-interactive CLI behavior. Passing mocked tests does not replace a live end-to-end run with valid API credentials.
 
-## Known Limitations
-- No CAPTCHA, login, or anti-bot circumvention is implemented; sites blocking automated headless browsers are recorded honestly with their HTTP status or error message.
-- Heuristic URL/anchor categorization may classify unconventional marketing slugs as `other`.
-- LLM extraction, email candidate parsing, Tavily search, and LangGraph orchestration are deferred to later phases.
+## Operational notes and limitations
+
+- The crawler does not bypass CAPTCHA, authentication, or anti-bot protections. Blocked or inaccessible pages are recorded rather than circumvented.
+- Website structures and page categories vary; relevant content can be missed when a site uses unusual navigation or rendering patterns.
+- Leadership and LinkedIn information may not be published on official pages. External search is conditional, and unavailable profile URLs remain `null` rather than being guessed.
+- Public email addresses are only returned when supported by retrieved evidence. A company may not publish a general-purpose contact email.
+- Confidence scores are heuristic and are not calibrated probabilities.
+- LangSmith token tracking is independent of pricing availability. Cost remains unavailable when the configured model has no matching pricing entry.
+- Frontend/dashboard development, database or CRM persistence, vector databases, embeddings, and additional multi-agent architectures are outside the current project scope.
+
+## Security
+
+- Keep `.env` out of version control.
+- Commit `.env.example` with placeholders only.
+- Never place API keys in source code, prompts, screenshots, Loom recordings, or generated JSON.
+- Review terminal recordings and logs for accidental credential exposure before publishing them.
