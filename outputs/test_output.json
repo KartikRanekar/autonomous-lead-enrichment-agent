@@ -1,0 +1,912 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-24T14:32:59.815087+00:00",
+  "execution_summary": {
+    "total": 3,
+    "accepted": 3,
+    "rejected": 0,
+    "not_started": 0,
+    "success": 3,
+    "partial_success": 0,
+    "failed": 0
+  },
+  "companies": [
+    {
+      "domain": "postman.com",
+      "status": "success",
+      "data_confidence_score": 1.0,
+      "company_overview": "Postman is an AI-native API platform that helps teams and AI agents design, test, document, monitor, govern, and distribute APIs in one connected system. It streamlines collaboration, eliminates tool fragmentation, and provides context, simulation, verification, and security controls so organizations can move from development to production faster with higher accuracy.",
+      "overview_evidence": [
+        {
+          "source_url": "https://www.postman.com/product/",
+          "excerpt": "Postman is the AI-native platform for API engineering. Give your agents the skills, context, and security to go from development to production faster, with higher accuracy and fewer tokens.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:30:22.297381Z"
+        },
+        {
+          "source_url": "https://www.postman.com/product/",
+          "excerpt": "Postman helps teams design, test, document, monitor, and govern APIs in one connected system.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:30:22.297381Z"
+        },
+        {
+          "source_url": "https://www.postman.com/company/about-postman/",
+          "excerpt": "Postman is an API platform for building and using APIs. Postman simplifies each step of the API lifecycle and streamlines collaboration so you can create better APIs\u2014faster.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:30:08.001783Z"
+        },
+        {
+          "source_url": "https://www.postman.com/",
+          "excerpt": "Move from development to production faster, with higher accuracy and fewer tokens. Context, simulation, and verification for every agent.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:29:55.813878Z"
+        },
+        {
+          "source_url": "https://www.postman.com/product/",
+          "excerpt": "Eliminate tool fragmentation and costly handoffs.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:30:22.297381Z"
+        }
+      ],
+      "target_audience": [
+        {
+          "description": "Individual software developers building, testing, and shipping APIs, including those working with AI coding agents.",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/product/",
+              "excerpt": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman, from individuals building their first API to enterprises managing APIs at scale.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:22.297381Z"
+            },
+            {
+              "source_url": "https://www.postman.com/product/",
+              "excerpt": "Free is for individuals building and testing APIs. Solo is for individuals who want to move faster with AI and automation.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:22.297381Z"
+            },
+            {
+              "source_url": "https://www.postman.com/product/",
+              "excerpt": "Coding agents such as Claude, Codex, and Cursor can work with Postman through the Postman CLI, skills, and the Postman MCP server.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:22.297381Z"
+            }
+          ]
+        },
+        {
+          "description": "QA engineers and testing teams running automated API, contract, load, and end-to-end tests within CI/CD pipelines.",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/solutions/api-lifecycle-management/",
+              "excerpt": "Test is where developers and QA teams confirm that an API is working as expected. Testing early and often helps teams surface issues before they reach production.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:28.085225Z"
+            },
+            {
+              "source_url": "https://www.postman.com/product/",
+              "excerpt": "Catch breaking API changes before release Run collections as automated tests in your CI pipeline with the Postman CLI, so a failing test stops the release instead of reaching production.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:22.297381Z"
+            }
+          ]
+        },
+        {
+          "description": "API and platform engineering teams managing the end-to-end API lifecycle, internal API discovery, and AI-agent readiness.",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/product/",
+              "excerpt": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman, from individuals building their first API to enterprises managing APIs at scale.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:22.297381Z"
+            },
+            {
+              "source_url": "https://www.postman.com/solutions/api-lifecycle-management/",
+              "excerpt": "Postman replaces disconnected projects, separate tools, and multiple sources of truth with one platform that spans the API lifecycle stages.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:28.085225Z"
+            }
+          ]
+        },
+        {
+          "description": "Security, governance, and compliance teams enforcing API standards, secrets protection, identity-based access controls, and organization-wide administration.",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/product/",
+              "excerpt": "Developers, QA engineers, API and platform teams, and security and governance teams use Postman, from individuals building their first API to enterprises managing APIs at scale.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:22.297381Z"
+            },
+            {
+              "source_url": "https://www.postman.com/pricing/",
+              "excerpt": "Add organization-wide security and governance controls to protect your corporate IP across private and internal Postman elements.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:06.370525Z"
+            }
+          ]
+        },
+        {
+          "description": "Enterprise organizations and API program owners, including business buyers such as VPs of Partnerships and Heads of Product, building, managing, and distributing partner API programs at scale.",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/product/",
+              "excerpt": "Enterprise is for organizations building, managing, and distributing APIs at scale.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:22.297381Z"
+            },
+            {
+              "source_url": "https://www.postman.com/solutions/partner-api-management/",
+              "excerpt": "Reference docs and JSON responses don't sell a VP of Partnerships or a Head of Product. Without a way to show the business workflow, the buy-in conversation stalls.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:29.636936Z"
+            },
+            {
+              "source_url": "https://www.postman.com/solutions/partner-api-management/",
+              "excerpt": "The Definitive Guide to Partner API Management How API owners build, deploy, and measure revenue-aligned partner programs at scale.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:29.636936Z"
+            }
+          ]
+        }
+      ],
+      "contact_points": [
+        {
+          "email": "info@postman.com",
+          "category": "general",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/about-postman/",
+              "excerpt": "mailto link: info@postman.com",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:08.001783Z"
+            }
+          ]
+        },
+        {
+          "email": "info-jp@postman.com",
+          "category": "general",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/about-postman/",
+              "excerpt": "mailto link: info-jp@postman.com",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:08.001783Z"
+            }
+          ]
+        },
+        {
+          "email": "help@postman.com",
+          "category": "support",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/contact-sales/",
+              "excerpt": "mailto link: help@postman.com",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:34.531601Z"
+            }
+          ]
+        }
+      ],
+      "leadership": [
+        {
+          "name": "Abhinav Asthana",
+          "role": "CEO/Co-Founder",
+          "linkedin_url": "https://www.linkedin.com/in/abhinavasthana",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/press-media/",
+              "excerpt": "Abhinav Asthana CEO/Co-Founder Abhinav is a developer and entrepreneur who began his career at Yahoo.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:14.263545Z"
+            },
+            {
+              "source_url": "https://www.postman.com/company/about-postman/",
+              "excerpt": "Abhinav Asthana, Postman's CEO and co-founder, set out to create a tool that would simplify the API testing process.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:08.001783Z"
+            }
+          ],
+          "linkedin_evidence": [
+            {
+              "source_url": "https://www.postman.com/company/press-media/",
+              "excerpt": "[linkedin_profile] https://www.linkedin.com/in/abhinavasthana (Connect with Abhinav on LinkedIn \u2192)",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:14.263545Z"
+            }
+          ]
+        },
+        {
+          "name": "Ankit Sobti",
+          "role": "CTO/Co-Founder",
+          "linkedin_url": "https://www.linkedin.com/in/ankit-sobti",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/press-media/",
+              "excerpt": "Ankit Sobti CTO/Co-Founder",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:14.263545Z"
+            },
+            {
+              "source_url": "https://www.postman.com/company/press-media/",
+              "excerpt": "Ankit has experience in product, business, and development and now leads the core technology group at Postman.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:14.263545Z"
+            }
+          ],
+          "linkedin_evidence": [
+            {
+              "source_url": "https://www.postman.com/company/press-media/",
+              "excerpt": "[linkedin_profile] https://www.linkedin.com/in/ankit-sobti (Connect with Ankit on LinkedIn \u2192)",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:14.263545Z"
+            }
+          ]
+        },
+        {
+          "name": "Abhijit Kane",
+          "role": "Product Architect/Co-Founder",
+          "linkedin_url": "https://in.linkedin.com/in/abhijitkane",
+          "evidence": [
+            {
+              "source_url": "https://www.postman.com/company/press-media/",
+              "excerpt": "Abhijit Kane Product Architect/Co-Founder",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:14.263545Z"
+            },
+            {
+              "source_url": "https://www.postman.com/company/about-postman/",
+              "excerpt": "Postman is now the world's leading API platform, and the three founders still lead the company to this day. (Photo caption from left to right, Ankit Sobti, Abhinav Asthana, and Abhijit Kane).",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:08.001783Z"
+            }
+          ],
+          "linkedin_evidence": [
+            {
+              "source_url": "https://www.postman.com/company/press-media/",
+              "excerpt": "[linkedin_profile] https://in.linkedin.com/in/abhijitkane (Connect with Abhijit on LinkedIn \u2192)",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:14.263545Z"
+            }
+          ]
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "domain": "supabase.com",
+      "status": "success",
+      "data_confidence_score": 0.98,
+      "company_overview": "Supabase is an open-source Postgres development platform that provides dedicated Postgres databases alongside authentication, auto-generated data APIs, edge functions, realtime synchronization, file storage, vector embeddings, cron jobs, and durable message queues. It helps developers, startups, and enterprises rapidly build and manage applications from a single integrated platform without vendor lock-in while scaling from initial prototypes to millions of users.",
+      "overview_evidence": [
+        {
+          "source_url": "https://supabase.com/",
+          "excerpt": "Start your project with a Postgres database. Add Authentication, Data APIs, Edge Functions, Realtime Data, Storage, and Vector embeddings.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:30:58.741579Z"
+        },
+        {
+          "source_url": "https://supabase.com/",
+          "excerpt": "Supabase is built in the open because we believe great developer tools should be transparent, inspectable, and owned by the community. Read, contribute, self-host. You're never locked in, and always in control.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:30:58.741579Z"
+        },
+        {
+          "source_url": "https://supabase.com/pricing",
+          "excerpt": "Every project on the Supabase Platform comes with its own dedicated Postgres instance.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:03.594062Z"
+        },
+        {
+          "source_url": "https://supabase.com/pricing",
+          "excerpt": "Start building for free, collaborate with your team, then scale to millions of users",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:03.594062Z"
+        },
+        {
+          "source_url": "https://supabase.com/features",
+          "excerpt": "RESTful APIs auto-generated from your database.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:06.285894Z"
+        },
+        {
+          "source_url": "https://supabase.com/features",
+          "excerpt": "Schedule recurring Jobs in Postgres.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:06.285894Z"
+        },
+        {
+          "source_url": "https://supabase.com/features",
+          "excerpt": "Durable messages with guaranteed delivery.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:06.285894Z"
+        }
+      ],
+      "target_audience": [
+        {
+          "description": "Individual software developers and open-source builders creating passion projects, simple websites, MVPs, and web or mobile applications (such as React, Next.js, Flutter, and Expo apps) who want a free tier and transparent, self-hostable tools without vendor lock-in.",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/pricing",
+              "excerpt": "Perfect for passion projects & simple websites.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:03.594062Z"
+            },
+            {
+              "source_url": "https://supabase.com/company",
+              "excerpt": "Join one of the world's fastest growing open source communities.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:01.470448Z"
+            },
+            {
+              "source_url": "https://supabase.com/",
+              "excerpt": "Get started with Supabase and Flutter by building a user management app with auth, file storage, and database.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:58.741579Z"
+            },
+            {
+              "source_url": "https://supabase.com/",
+              "excerpt": "Supabase is built in the open because we believe great developer tools should be transparent, inspectable, and owned by the community. Read, contribute, self-host. You're never locked in, and always in control.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:58.741579Z"
+            }
+          ]
+        },
+        {
+          "description": "Startups, bootstrapped founders, and growing product engineering teams launching and scaling production SaaS applications who want to consolidate database, authentication, storage, and backend compute onto a single platform rather than managing multiple vendors.",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/pricing",
+              "excerpt": "For production applications with the power to scale.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:03.594062Z"
+            },
+            {
+              "source_url": "https://supabase.com/",
+              "excerpt": "The all-in-one subscription starter kit for high-performance SaaS applications, powered by Stripe, Supabase, and Vercel.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:58.741579Z"
+            },
+            {
+              "source_url": "https://supabase.com/customers/chatbase",
+              "excerpt": "Supabase is great because it has everything. I don't need a different solution for authentication, a different solution for database, or a different solution for storage.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:08.250206Z"
+            }
+          ]
+        },
+        {
+          "description": "AI application developers and AI-native platform teams building chatbots, retrieval-augmented agents, and app-generation tools that rely on integrated vector embeddings, MCP connectivity for coding agents, and programmatic project provisioning through the Management API.",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/",
+              "excerpt": "An open-source AI chatbot app template built with Next.js, the Vercel AI SDK, OpenAI, and Supabase.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:30:58.741579Z"
+            },
+            {
+              "source_url": "https://supabase.com/features",
+              "excerpt": "AI toolkit to manage embeddings",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:06.285894Z"
+            },
+            {
+              "source_url": "https://supabase.com/features",
+              "excerpt": "Connect your AI tools using the official Supabase Model Context Protocol (MCP) server.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:06.285894Z"
+            },
+            {
+              "source_url": "https://supabase.com/features",
+              "excerpt": "Manage your projects programmatically.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:06.285894Z"
+            },
+            {
+              "source_url": "https://supabase.com/customers/lovable",
+              "excerpt": "Behind many of the one million projects people create on Lovable every week is a Supabase backend, provisioned end to end through the Management API.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:10.142252Z"
+            }
+          ]
+        },
+        {
+          "description": "Enterprise engineering, IT, security, and innovation leaders evaluating compliant, scalable backend infrastructure featuring SOC2, ISO 27001, HIPAA add-ons, SAML SSO, AWS PrivateLink, data residency controls, SLAs, and 24\u00d77\u00d7365 support\u2014including organizations enabling non-technical employees to build bespoke internal software and replace legacy SaaS contracts.",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/pricing",
+              "excerpt": "Add features such as SSO, control over backups, and industry certifications.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:03.594062Z"
+            },
+            {
+              "source_url": "https://supabase.com/pricing",
+              "excerpt": "24\u00d77\u00d7365 premium enterprise support",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:03.594062Z"
+            },
+            {
+              "source_url": "https://supabase.com/contact/sales",
+              "excerpt": "Book a demo and set up a trial Enterprise account to see how Supabase's scalable features can accelerate your business growth and app development.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:06.197871Z"
+            },
+            {
+              "source_url": "https://supabase.com/customers/exprealty",
+              "excerpt": "eXp Realty empowered 2,000+ non-technical employees to build production software using AI coding tools with Supabase, replacing millions in SaaS contracts with bespoke solutions.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:08.636581Z"
+            }
+          ]
+        }
+      ],
+      "contact_points": [
+        {
+          "email": "legal@supabase.com",
+          "category": "legal",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "excerpt": "mailto link: legal@supabase.com",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:01.749086Z"
+            }
+          ]
+        },
+        {
+          "email": "privacy@supabase.com",
+          "category": "legal",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "excerpt": "mailto link: privacy@supabase.com",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:01.749086Z"
+            }
+          ]
+        },
+        {
+          "email": "abuse@supabase.com",
+          "category": "security",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "excerpt": "mailto link: abuse@supabase.com",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:01.749086Z"
+            }
+          ]
+        },
+        {
+          "email": "security@supabase.com",
+          "category": "security",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "excerpt": "mailto link: security@supabase.com",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:01.749086Z"
+            }
+          ]
+        },
+        {
+          "email": "help-events@supabase.com",
+          "category": "support",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "excerpt": "mailto link: help-events@supabase.com",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:01.749086Z"
+            }
+          ]
+        }
+      ],
+      "leadership": [
+        {
+          "name": "Tracy Lane",
+          "role": "General Counsel & Grievance Officer",
+          "linkedin_url": "https://linkedin.com/in/tracy-lane-5baa7023",
+          "evidence": [
+            {
+              "source_url": "https://supabase.com/contact-us",
+              "excerpt": "In jurisdictions that require the designation of a Grievance Officer or similar compliance contact, Tracy Lane, General Counsel of Supabase, Inc., serves in that role.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:01.749086Z"
+            }
+          ],
+          "linkedin_evidence": [
+            {
+              "source_url": "https://linkedin.com/in/tracy-lane-5baa7023",
+              "excerpt": "LinkedIn: www.linkedin.com/in/tracy-lane-5baa7023",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:31:32.377427Z"
+            }
+          ]
+        },
+        {
+          "name": "Paul Copplestone",
+          "role": "CEO & Co-Founder",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/supabase/teams/leadership-team",
+              "excerpt": "[Paul Copplestone](https://theorg.com/org/supabase/person/paul-copplestone), CEO & Co-Founder",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:31:32.377427Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Anthony Wilson",
+          "role": "Co-founder & CTO",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/supabase/teams/leadership-team",
+              "excerpt": "[Anthony Wilson](https://theorg.com/org/supabase/person/anthony-wilson), Co-founder & CTO",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:31:32.377427Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Rory Wilding",
+          "role": "COO/CCO",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/supabase/teams/leadership-team",
+              "excerpt": "[Rory Wilding](https://theorg.com/org/supabase/person/rory-wilding), Coo/cco",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:31:32.377427Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Scott Buxton",
+          "role": "Chief Financial Officer",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/supabase/teams/leadership-team",
+              "excerpt": "[Scott Buxton](https://theorg.com/org/supabase/person/scott-buxton), Chief Financial Officer",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:31:32.377427Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Bil Harmer",
+          "role": "CISO",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/supabase/teams/leadership-team",
+              "excerpt": "[Bil Harmer](https://theorg.com/org/supabase/person/bil-harmer), CISO",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:31:32.377427Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Chris Caruso",
+          "role": "Chief of Staff",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/supabase/teams/leadership-team",
+              "excerpt": "[Chris Caruso](https://theorg.com/org/supabase/person/chris-caruso), Chief of Staff",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:31:32.377427Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Darlene Volas",
+          "role": "Head of Solutions Architecture",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/supabase",
+              "excerpt": "[Darlene Volas](https://theorg.com/org/supabase/person/darlene-volas), Head of Solutions Architecture",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:31:32.377427Z"
+            }
+          ],
+          "linkedin_evidence": []
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "domain": "vapi.ai",
+      "status": "success",
+      "data_confidence_score": 0.947,
+      "company_overview": "Vapi provides a unified, API-native platform that enables developers and organizations to build, test, deploy, and monitor voice AI agents with configurable voices, conversation flows, models, tools, and telephony integrations. By managing the underlying infrastructure with sub-500ms latency, automated testing, and SOC 2, HIPAA, and PCI compliance, Vapi helps teams move quickly from prompt to production and scale reliably to millions of calls.",
+      "overview_evidence": [
+        {
+          "source_url": "https://vapi.ai/",
+          "excerpt": "One platform for all your voice agents. Orchestration, real-time monitoring, and enterprise-grade configurability built for scale.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:58.951218Z"
+        },
+        {
+          "source_url": "https://vapi.ai/",
+          "excerpt": "Configure everything from voice and conversation flow, to telephony and integrations. Vapi handles the infrastructure so you can go from prompt to production fast.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:58.951218Z"
+        },
+        {
+          "source_url": "https://vapi.ai/",
+          "excerpt": "API-native by design",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:58.951218Z"
+        },
+        {
+          "source_url": "https://vapi.ai/",
+          "excerpt": "Scale up to millions of calls with sub-500ms latency.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:58.951218Z"
+        },
+        {
+          "source_url": "https://vapi.ai/",
+          "excerpt": "SOC 2, HIPAA, and PCI compliant",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:31:58.951218Z"
+        },
+        {
+          "source_url": "https://vapi.ai/platform",
+          "excerpt": "Automated testing Design test suites to identify hallucination risk before going to production.",
+          "source_type": "official_website",
+          "retrieved_at": "2026-12-24T14:32:07.465568Z"
+        }
+      ],
+      "target_audience": [
+        {
+          "description": "Software developers and engineering teams who want API-first, code-level control to build custom voice agents, integrate external APIs and tools, and bring or swap their own transcription, LLM, and TTS models.",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/platform",
+              "excerpt": "Built for developers, ready for business.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:07.465568Z"
+            },
+            {
+              "source_url": "https://vapi.ai/platform",
+              "excerpt": "Every capability is accessible via REST API. Your team owns the integration end to end.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:07.465568Z"
+            },
+            {
+              "source_url": "https://vapi.ai/platform",
+              "excerpt": "Bring your own API keys for transcription, LLM, or TTS \u2014 or plug in your own self-hosted models.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:07.465568Z"
+            },
+            {
+              "source_url": "https://vapi.ai/products/vapi-cx",
+              "excerpt": "Code-level control for engineers. A no-code editor for operators.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:11.325418Z"
+            }
+          ]
+        },
+        {
+          "description": "Builders and early-stage teams starting out with voice AI agents who prefer pay-as-you-go usage pricing or low-cost starter success packages without minimum minute commitments.",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/pricing",
+              "excerpt": "Get started for free, and then pay only for the minutes that run",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:04.270291Z"
+            },
+            {
+              "source_url": "https://vapi.ai/pricing",
+              "excerpt": "Core For builders & early teams",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:04.270291Z"
+            }
+          ]
+        },
+        {
+          "description": "Scaling production teams and sophisticated organizations operating high-volume voice agent workloads that need higher concurrency, longer data retention, RBAC, SSO, uptime SLAs, and dedicated support.",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/pricing",
+              "excerpt": "Pro For scaling teams in production",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:04.270291Z"
+            },
+            {
+              "source_url": "https://vapi.ai/pricing",
+              "excerpt": "Premier For sophisticated orgs scaling voice agents, with packages to fit your needs",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:04.270291Z"
+            }
+          ]
+        },
+        {
+          "description": "Large enterprises and regulated or multinational organizations (including Fortune 100 companies) requiring enterprise-grade scale, SLAs, zero data retention, and SOC 2, HIPAA, PCI DSS, or GDPR compliance.",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/",
+              "excerpt": "Everything a Fortune 100 needs to deploy at scale",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:31:58.951218Z"
+            },
+            {
+              "source_url": "https://vapi.ai/products/vapi-cx",
+              "excerpt": "Zero data retention For organizations with strict data residency or retention requirements.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:11.325418Z"
+            },
+            {
+              "source_url": "https://vapi.ai/products/vapi-cx",
+              "excerpt": "HIPAA BAA available. PHI handled to HIPAA standards across the agent lifecycle.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:11.325418Z"
+            },
+            {
+              "source_url": "https://vapi.ai/products/vapi-cx",
+              "excerpt": "PCI DSS For workflows involving payments, copays, and collections.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:11.325418Z"
+            },
+            {
+              "source_url": "https://vapi.ai/products/vapi-cx",
+              "excerpt": "GDPR For multinational operations and global customer populations.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:11.325418Z"
+            }
+          ]
+        },
+        {
+          "description": "Customer experience (CX), product, and operations teams and non-technical operators who configure, evaluate, and iterate on voice agents through no-code editors and dashboards without engineering support for every change.",
+          "evidence": [
+            {
+              "source_url": "https://vapi.ai/products/vapi-cx",
+              "excerpt": "Ship fast, deploy with confidence, and continuously improve voice agents for customer experience.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:11.325418Z"
+            },
+            {
+              "source_url": "https://vapi.ai/platform",
+              "excerpt": "Full API access for developers. A powerful UI for everyone else.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:07.465568Z"
+            },
+            {
+              "source_url": "https://vapi.ai/customers/instawork",
+              "excerpt": "Built-in dashboard for non-technical teams: Product and operations could iterate on agents without engineering support for every change.",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:14.958328Z"
+            }
+          ]
+        }
+      ],
+      "contact_points": [
+        {
+          "email": "support@vapi.ai",
+          "category": "support",
+          "evidence": [
+            {
+              "source_url": "https://docs.vapi.ai/support",
+              "excerpt": "mailto link: support@vapi.ai",
+              "source_type": "official_website",
+              "retrieved_at": "2026-12-24T14:32:14.389224Z"
+            }
+          ]
+        }
+      ],
+      "leadership": [
+        {
+          "name": "Jordan Dearsley",
+          "role": "Founder, CEO",
+          "linkedin_url": "https://www.linkedin.com/in/jordandearsley",
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/vapi-ai/teams/product-management",
+              "excerpt": "[Jordan Dearsley](https://theorg.com/org/vapi-ai/person/jordan-dearsley), Founder, CEO",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            },
+            {
+              "source_url": "https://www.everydev.ai/developers/vapi",
+              "excerpt": "Co-founder & CEO of Vapi.",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            },
+            {
+              "source_url": "https://www.linkedin.com/company/vapi-ai",
+              "excerpt": "Jordan D., Founder, CEO",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            }
+          ],
+          "linkedin_evidence": [
+            {
+              "source_url": "https://www.linkedin.com/posts/deepgram_deepgramspeak-activity-7519065101413416961-6DR5",
+              "excerpt": "Vapi CEO [Jordan D.](https://www.linkedin.com/in/jordandearsley?trk=public_post-text) joins Deepgram CEO",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            }
+          ]
+        },
+        {
+          "name": "Nikhil Gupta",
+          "role": "Founder, CTO",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/vapi-ai/teams/product-management",
+              "excerpt": "[Nikhil Gupta](https://theorg.com/org/vapi-ai/person/nikhil-gupta), Founder, CTO",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            },
+            {
+              "source_url": "https://www.everydev.ai/developers/vapi",
+              "excerpt": "Co-founder & CTO of Vapi.",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            },
+            {
+              "source_url": "https://www.linkedin.com/company/vapi-ai",
+              "excerpt": "Nikhil Gupta, Founder, CTO",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Trish English",
+          "role": "Head Of Talent",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/vapi-ai/teams/product-management",
+              "excerpt": "[Trish English](https://theorg.com/org/vapi-ai/person/trish-english), Head Of Talent",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Seth Ford",
+          "role": "Senior Director of Product Experience",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/vapi-ai/teams/product-management",
+              "excerpt": "[Seth Ford](https://theorg.com/org/vapi-ai/person/seth-ford), Senior Director of Product Experience",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            }
+          ],
+          "linkedin_evidence": []
+        },
+        {
+          "name": "Sharrifah Lorenz",
+          "role": "Head of Marketing and Partnerships",
+          "linkedin_url": null,
+          "evidence": [
+            {
+              "source_url": "https://theorg.com/org/vapi-ai/teams/product-management",
+              "excerpt": "[Sharrifah Lorenz](https://theorg.com/org/vapi-ai/person/sharrifah-lorenz), Head of Marketing and Partnerships",
+              "source_type": "external_search",
+              "retrieved_at": "2026-12-24T14:32:32.719489Z"
+            }
+          ],
+          "linkedin_evidence": []
+        }
+      ],
+      "warnings": []
+    }
+  ],
+  "rejected_domains": []
+}
