@@ -184,6 +184,16 @@ class TokenUsage(BaseModel):
     validation_retries: int = Field(default=0, ge=0)
 
 
+class ConfidenceComponent(BaseModel):
+    """Explainable breakdown entry for a single confidence scoring dimension."""
+
+    component_name: str
+    weight: float = Field(ge=0.0, le=1.0)
+    component_score: float = Field(ge=0.0, le=1.0)
+    weighted_contribution: float = Field(ge=0.0, le=1.0)
+    reason: str = ""
+
+
 class DomainMetrics(BaseModel):
     """Structured per-domain execution metrics across crawling, extraction, and fallbacks."""
 
@@ -221,6 +231,7 @@ class DomainMetrics(BaseModel):
     gemini_duration_seconds: float = Field(default=0.0, ge=0.0)
     tavily_duration_seconds: float = Field(default=0.0, ge=0.0)
     total_duration_seconds: float = Field(default=0.0, ge=0.0)
+    confidence_breakdown: list[ConfidenceComponent] = Field(default_factory=list)
 
 
 class RunMetrics(BaseModel):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 
 LOGGER_NAME = "lead_enrichment"
@@ -31,7 +32,7 @@ def configure_logging(
         for handler in logger.handlers
     )
     if not has_console:
-        console_handler = logging.StreamHandler()
+        console_handler = logging.StreamHandler(sys.stderr)
         console_handler.setFormatter(formatter)
         logger.addHandler(console_handler)
 

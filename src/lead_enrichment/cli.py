@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-from collections.abc import Sequence
+import re
+import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from lead_enrichment.config import Settings, get_settings
@@ -20,24 +22,50 @@ from lead_enrichment.schemas import (
     ExecutionSummary,
 )
 
+CLI_BANNER = """============================================================
+             AUTONOMOUS LEAD ENRICHMENT AGENT
+           Evidence-backed Company Intelligence
+============================================================"""
+
+
+def parse_domain_input(raw_text: str) -> list[str]:
+    """Parse comma-separated and/or space-separated domain inputs."""
+    tokens = re.split(r"[\s,]+", raw_text.strip())
+    return [tok for tok in tokens if tok]
+
+
+def prompt_for_domains(
+    input_fn: Callable[[str], str] | None = None,
+    print_fn: Callable[[str], None] = print,
+) -> list[str]:
+    """Display the startup banner and prompt interactively for company domains."""
+    print_fn(CLI_BANNER)
+    reader = input if input_fn is None else input_fn
+    raw = reader("Enter domain(s) to enrich: ")
+    domains = parse_domain_input(raw)
+    if not domains:
+        raise ValueError("No domain(s) provided.")
+    return domains
+
 
 def build_parser(
     default_output: Path,
     default_crawl_output: Path,
     default_enrich_output: Path,
 ) -> argparse.ArgumentParser:
-    """Create the argument parser for Phase 1, Phase 2, and Phase 3 CLI modes."""
+    """Create the argument parser for Phase 1, Phase 2, and Phase 3+ CLI modes."""
     parser = argparse.ArgumentParser(
         prog="lead-enrichment",
         description=(
             "Validate company domains (Phase 1), crawl websites (--crawl, Phase 2), "
-            "or run full crawl + content processing + Gemini enrichment (--enrich, Phase 3)."
+            "or run full crawl + content processing + Gemini enrichment (--enrich, Phase 3+)."
         ),
     )
     parser.add_argument(
         "--domains",
         nargs="+",
-        required=True,
+        required=False,
+        default=None,
         help="One or more company domains or HTTP/HTTPS root URLs.",
     )
     parser.add_argument(
@@ -161,23 +189,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         default_enrich_output=settings.output_dir / "enriched_output.json",
     )
     args = parser.parse_args(argv)
+    interactive = args.domains is None
+    if interactive:
+        try:
+            domains: list[str] = prompt_for_domains()
+        except (ValueError, EOFError) as exc:
+            print(f"Input error: {exc}", file=sys.stderr)
+            return 2
+        if not args.crawl and not args.enrich:
+            args.enrich = True
+    else:
+        domains = list(args.domains)
 
     if args.enrich:
-        run = asyncio.run(_run_enrich(settings, args.domains))
+        run = asyncio.run(_run_enrich(settings, domains))
         output_path: Path = args.enrich_output
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(run.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
         logger.info("Wrote enrichment results to %s", output_path)
+        compact_payload = build_compact_output(run)
         if args.compact_output is not None:
             compact_path: Path = args.compact_output
             compact_path.parent.mkdir(parents=True, exist_ok=True)
             compact_path.write_text(
-                json.dumps(build_compact_output(run), indent=2) + "\n",
+                json.dumps(compact_payload, indent=2) + "\n",
                 encoding="utf-8",
             )
             logger.info("Wrote compact final output to %s", compact_path)
-            print(f"Compact output written to: {compact_path}")
+            if not interactive:
+                print(f"Compact output written to: {compact_path}")
+
+        if interactive:
+            print(json.dumps(compact_payload, indent=2))
+            return 0
+
         print(f"Enriched domains ({len(run.companies)}):")
         for company in run.companies:
             print(
@@ -193,7 +239,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.crawl:
-        crawl_output, rejected = asyncio.run(_run_crawl(settings, args.domains))
+        crawl_output, rejected = asyncio.run(_run_crawl(settings, domains))
         output_path = args.crawl_output
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(crawl_output.model_dump_json(indent=2) + "\n", encoding="utf-8")
@@ -222,7 +268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Output written to: {output_path}")
         return 0
 
-    run = create_initial_run(args.domains)
+    run = create_initial_run(domains)
 
     output_path = args.output
     output_path.parent.mkdir(parents=True, exist_ok=True)

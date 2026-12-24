@@ -17,7 +17,7 @@ from lead_enrichment.email_extractor import build_contact_points
 from lead_enrichment.evidence_validator import validate_and_enrich_evidence
 from lead_enrichment.prompts import SYSTEM_INSTRUCTION, build_extraction_prompt
 from lead_enrichment.schemas import CrawledPage, ExtractionInput, LLMExtraction
-from lead_enrichment.tracing import TracingState, trace_span
+from lead_enrichment.tracing import TracingState, normalize_gemini_usage, trace_span
 
 logger = logging.getLogger("lead_enrichment.llm_extractor")
 
@@ -74,14 +74,15 @@ def _is_transient_error(exc: Exception) -> bool:
 
 def _accumulate_usage(result: GeminiExtractionResult, response: Any) -> None:
     usage = getattr(response, "usage_metadata", None)
-    if usage is None:
+    normalized = normalize_gemini_usage(usage)
+    if normalized is None:
         return
-    prompt_tokens = getattr(usage, "prompt_token_count", None)
-    output_tokens = getattr(usage, "candidates_token_count", None)
-    total_tokens = getattr(usage, "total_token_count", None)
+    input_tokens = normalized.get("input_tokens")
+    output_tokens = normalized.get("output_tokens")
+    total_tokens = normalized.get("total_tokens")
 
-    if isinstance(prompt_tokens, int):
-        result.input_tokens = (result.input_tokens or 0) + prompt_tokens
+    if isinstance(input_tokens, int):
+        result.input_tokens = (result.input_tokens or 0) + input_tokens
     if isinstance(output_tokens, int):
         result.output_tokens = (result.output_tokens or 0) + output_tokens
     if isinstance(total_tokens, int):
@@ -131,16 +132,32 @@ class GeminiExtractor:
                         "model": self._settings.gemini_model,
                         "attempt": attempt + 1,
                     },
-                    metadata={"domain": domain, "model": self._settings.gemini_model},
+                    metadata={
+                        "domain": domain,
+                        "ls_provider": "google_genai",
+                        "ls_model_name": self._settings.gemini_model,
+                        "configured_model": self._settings.gemini_model,
+                    },
                 ) as span_out:
                     response = client.models.generate_content(
                         model=self._settings.gemini_model,
                         contents=prompt,
                         config=config,
                     )
-                    usage = getattr(response, "usage_metadata", None)
-                    if usage is not None:
-                        span_out["total_tokens"] = getattr(usage, "total_token_count", None)
+                    model_version = getattr(response, "model_version", None)
+                    if isinstance(model_version, str) and model_version.strip():
+                        span_out["model_version"] = model_version.strip()
+                        span_out["_metadata_update"] = {
+                            "domain": domain,
+                            "ls_provider": "google_genai",
+                            "ls_model_name": model_version.strip(),
+                            "configured_model": self._settings.gemini_model,
+                        }
+                    normalized_usage = normalize_gemini_usage(
+                        getattr(response, "usage_metadata", None)
+                    )
+                    if normalized_usage is not None:
+                        span_out["_usage_metadata"] = normalized_usage
                 return response, None
             except Exception as exc:
                 if attempt < attempts - 1 and _is_transient_error(exc):

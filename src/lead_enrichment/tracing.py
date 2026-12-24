@@ -78,6 +78,58 @@ def configure_langsmith(
     return state
 
 
+def _read_usage_int(usage: Any, field_name: str) -> int | None:
+    if isinstance(usage, dict):
+        val = usage.get(field_name)
+    else:
+        val = getattr(usage, field_name, None)
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int) and val >= 0:
+        return val
+    return None
+
+
+def normalize_gemini_usage(usage_metadata: Any) -> dict[str, Any] | None:
+    """Normalize ``google-genai`` usage metadata into LangSmith ``usage_metadata`` format.
+
+    Returns ``None`` if no integer token fields are present (never estimates or invents counts).
+    """
+    if usage_metadata is None:
+        return None
+
+    prompt_tokens = _read_usage_int(usage_metadata, "prompt_token_count")
+    candidate_tokens = _read_usage_int(usage_metadata, "candidates_token_count")
+    thoughts_tokens = _read_usage_int(usage_metadata, "thoughts_token_count")
+    tool_use_tokens = _read_usage_int(usage_metadata, "tool_use_prompt_token_count")
+    total_tokens = _read_usage_int(usage_metadata, "total_token_count")
+
+    if (
+        prompt_tokens is None
+        and candidate_tokens is None
+        and thoughts_tokens is None
+        and tool_use_tokens is None
+        and total_tokens is None
+    ):
+        return None
+
+    normalized: dict[str, Any] = {}
+
+    if prompt_tokens is not None or tool_use_tokens is not None:
+        normalized["input_tokens"] = (prompt_tokens or 0) + (tool_use_tokens or 0)
+    if candidate_tokens is not None or thoughts_tokens is not None:
+        normalized["output_tokens"] = (candidate_tokens or 0) + (thoughts_tokens or 0)
+    if total_tokens is not None:
+        normalized["total_tokens"] = total_tokens
+
+    if tool_use_tokens is not None:
+        normalized["input_token_details"] = {"tool_use_prompt": tool_use_tokens}
+    if thoughts_tokens is not None:
+        normalized["output_token_details"] = {"reasoning": thoughts_tokens}
+
+    return normalized
+
+
 def _sanitize_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
     if not payload:
         return {}
@@ -139,8 +191,17 @@ def trace_span(
     finally:
         if entered:
             try:
+                usage_meta = outputs_holder.pop("_usage_metadata", None)
+                meta_update = outputs_holder.pop("_metadata_update", None)
+                set_kwargs: dict[str, Any] = {}
                 if outputs_holder:
-                    run_tree.add_outputs(_sanitize_payload(outputs_holder))
+                    set_kwargs["outputs"] = _sanitize_payload(outputs_holder)
+                if isinstance(usage_meta, dict) and usage_meta:
+                    set_kwargs["usage_metadata"] = usage_meta
+                if isinstance(meta_update, dict) and meta_update:
+                    set_kwargs["metadata"] = _sanitize_payload(meta_update)
+                if set_kwargs:
+                    run_tree.set(**set_kwargs)
                 cm.__exit__(
                     type(body_exc) if body_exc else None,
                     body_exc,

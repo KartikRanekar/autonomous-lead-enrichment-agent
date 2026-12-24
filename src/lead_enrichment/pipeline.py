@@ -9,7 +9,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-from lead_enrichment.confidence import calculate_confidence_score, derive_enrichment_status
+from lead_enrichment.confidence import (
+    calculate_confidence_with_breakdown,
+    derive_enrichment_status,
+)
 from lead_enrichment.config import Settings
 from lead_enrichment.content_processor import ProcessingResult, process_crawled_pages
 from lead_enrichment.crawler import WebsiteCrawler
@@ -19,6 +22,7 @@ from lead_enrichment.evidence_validator import validate_and_enrich_evidence
 from lead_enrichment.llm_extractor import GeminiExtractionResult, GeminiExtractor
 from lead_enrichment.schemas import (
     CompanyEnrichmentResult,
+    ConfidenceComponent,
     CrawledPage,
     CrawlResult,
     DomainMetrics,
@@ -57,6 +61,7 @@ class DomainGraphState(TypedDict, total=False):
     needs_tavily: bool
     missing_reasons: list[str]
     confidence_score: float
+    confidence_breakdown: list[dict[str, Any]]
     status: str
     warnings: list[str]
     errors: list[str]
@@ -120,6 +125,7 @@ def _build_domain_metrics(
     orchestrator: str,
     langgraph_enabled: bool,
     langgraph_status: str,
+    confidence_breakdown: Sequence[ConfidenceComponent] = (),
 ) -> DomainMetrics:
     httpx_count, timeout_count = _count_crawl_stats(crawl_result)
     return DomainMetrics(
@@ -156,6 +162,7 @@ def _build_domain_metrics(
         gemini_duration_seconds=round(runtime.gemini_duration, 3),
         tavily_duration_seconds=round(runtime.tavily_duration, 3),
         total_duration_seconds=round(time.perf_counter() - runtime.started, 3),
+        confidence_breakdown=list(confidence_breakdown),
     )
 
 
@@ -512,7 +519,7 @@ async def _enrich_domain_deterministic(
             extraction = _filter_leadership(extraction)
             extraction = _cap_icp_segments(extraction, max_items=6)
 
-        confidence = calculate_confidence_score(
+        confidence, breakdown = calculate_confidence_with_breakdown(
             extraction=extraction,
             processed_pages=[*processing.pages, *external_pages],
             email_candidates=combined_emails,
@@ -534,6 +541,7 @@ async def _enrich_domain_deterministic(
             orchestrator="deterministic",
             langgraph_enabled=settings.enable_langgraph,
             langgraph_status=langgraph_status,
+            confidence_breakdown=breakdown,
         )
         span_out["status"] = status
         span_out["confidence"] = confidence
@@ -777,7 +785,7 @@ def build_langgraph_workflow(
             extraction = _cap_icp_segments(extraction, max_items=6)
 
         domain = state["canonical_domain"]
-        score = calculate_confidence_score(
+        score, breakdown = calculate_confidence_with_breakdown(
             extraction=extraction,
             processed_pages=[*pages, *ext_pages],
             email_candidates=emails,
@@ -793,6 +801,7 @@ def build_langgraph_workflow(
         return {
             "extraction": extraction.model_dump(mode="json") if extraction else None,
             "confidence_score": score,
+            "confidence_breakdown": [b.model_dump(mode="json") for b in breakdown],
             "status": status,
             "node_history": _record(state, "calculate_confidence"),
         }
@@ -804,6 +813,10 @@ def build_langgraph_workflow(
         extraction = LLMExtraction.model_validate(raw_ext) if raw_ext else None
         emails = [EmailCandidate.model_validate(e) for e in state.get("email_candidates", [])]
         processing = processing_store.get(domain, ProcessingResult())
+        breakdown = [
+            ConfidenceComponent.model_validate(item)
+            for item in state.get("confidence_breakdown", [])
+        ]
         metrics = _build_domain_metrics(
             runtime_store[domain],
             crawl_result,
@@ -813,6 +826,7 @@ def build_langgraph_workflow(
             orchestrator="langgraph",
             langgraph_enabled=True,
             langgraph_status="completed",
+            confidence_breakdown=breakdown,
         )
         company = CompanyEnrichmentResult(
             input_domain=state["input_domain"],
