@@ -150,8 +150,9 @@ TAVILY_TIMEOUT_S=20
 ENABLE_LANGSMITH=true
 LANGSMITH_TRACING=true
 LANGSMITH_API_KEY=your_langsmith_api_key
-LANGSMITH_PROJECT=autonomous-lead-enrichment-agent
-LANGSMITH_ENDPOINT=https://api.smith.langchain.com
+LANGSMITH_ENDPOINT=https://aws.api.smith.langchain.com.
+LANGSMITH_AGENT_ID=your_project_id
+LANGSMITH_AGENT_ENVIRONMENT=development
 
 # Optional runtime settings
 LOG_LEVEL=INFO
